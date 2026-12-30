@@ -103,7 +103,7 @@ function dessinerAxe() {
     const [a, b] = portee, L = [surAxe(a).p, ...plan.stations.filter((s) => s.s > a && s.s < b).map((s) => s.q[3]), surAxe(b).p];
     ctx.beginPath(); chemin(L.map(ecranLocal)); ctx.strokeStyle = TEINTES.accent; ctx.lineWidth = 4; ctx.stroke();
   }
-  etiquettes = [];
+  etiquettes = []; occupes = [];
   if (complet()) {
     // Une étiquette par pente ; trop serrées, une seule par alignement, avec sa pente moyenne.
     const e = 1 / (repere.k * parPixel());
@@ -122,7 +122,7 @@ function dessinerAxe() {
     const r = plan && plan.raccords[i], pris = choix && choix.type === "sommet" && choix.i === i;
     if (r && !trace && poigneeVisible(i)) {
       const a = poigneeRayon(i); ctx.beginPath(); ctx.rect(a[0] - 4.5, a[1] - 4.5, 9, 9); ctx.fillStyle = "#FFF"; ctx.fill(); ctx.strokeStyle = "#171C1A"; ctx.lineWidth = 2; ctx.stroke();
-      { const v = [s[0] - a[0], s[1] - a[1]], l = Math.hypot(...v) || 1; ecrire(`R ${nb(r.r)}`, [s[0] + v[0] / l * 22, s[1] + v[1] / l * 20], "#171C1A"); }
+      ecrire(`R ${nb(r.r)}`, placeRayon(s, a), "#171C1A");
     }
     ctx.beginPath(); ctx.arc(s[0], s[1], 7, 0, 2 * Math.PI); ctx.fillStyle = pris ? TEINTES.accent : "#FFF"; ctx.fill(); ctx.strokeStyle = pris ? "#FFF" : "#171C1A"; ctx.lineWidth = 2; ctx.stroke();
   });
@@ -143,17 +143,32 @@ function bissectrice(i) {
 }
 const poigneeVisible = (i) => i > 0 && i < etat.sommets.length - 1 && plan.raccords[i].r > 0 && plan.raccords[i].meneur === i && bissectrice(i).visible;
 function poigneeRayon(i) { const { s, m, d } = bissectrice(i); return [s[0] + m[0] * d, s[1] + m[1] * d]; }
-// Profils tabulés : un trait en travers et leur numéro, tant qu'ils ne se touchent pas ; un losange aux points de passage.
+const placeRayon = (s, a) => { const l = dist(s, a) || 1; return [s[0] + (s[0] - a[0]) / l * 22, s[1] + (s[1] - a[1]) / l * 20]; };
+// Profils tabulés : un trait en travers, la cote de chaque bord de chaussée dans son prolongement, et leur numéro à gauche.
+// Une cote gênée glisse le long de son trait ; sans place libre, le profil attend que l'on zoome. Un losange aux points de passage.
 const losange = (g, [x, y], r) => { g.beginPath(); g.moveTo(x, y - r); g.lineTo(x + r, y); g.lineTo(x, y + r); g.lineTo(x - r, y); g.closePath(); };
+const stationA = (s) => plan.stations.find((q) => q.s >= s - 1e-6) || plan.stations.at(-1);
+let occupes = []; // points de l'écran pris par les sommets, les poignées et les cotes
 function dessinerTabulation() {
   // Les points de passage prennent leur place d'abord.
-  const poses = []; ctx.lineCap = "butt";
+  const poses = [], pris = occupes = etat.sommets.flatMap((q, i) => { const s = versEcran([q.x, q.y]); if (trace || !poigneeVisible(i)) return [s]; const a = poigneeRayon(i), [x, y] = placeRayon(s, a); return [s, a, [x - 8, y], [x + 8, y]]; }); ctx.lineCap = "butt"; ctx.font = police(11); const long = ctx.measureText("0000,00").width;
   for (const t of [...plan.tabulation].sort((a, b) => (a.passage === null) - (b.passage === null))) {
-    const s = plan.stations.find((q) => q.s >= t.s - 1e-6) || plan.stations.at(-1), [a, b] = [s.q[1], s.q[5]].map(ecranLocal), l = dist(a, b) || 1, u = [(a[0] - b[0]) / l, (a[1] - b[1]) / l], passe = t.passage !== null, m = ecranLocal(s.q[3]);
+    const s = stationA(t.s), [a, b] = [s.q[1], s.q[5]].map(ecranLocal), l = dist(a, b) || 1, u = [(a[0] - b[0]) / l, (a[1] - b[1]) / l], passe = t.passage !== null, m = ecranLocal(s.q[3]);
     if (m[0] < -50 || m[0] > W + 50 || m[1] < -50 || m[1] > H + 50) continue;
-    if (poses.some((q) => dist(m, q) < 30)) continue; poses.push(m);
+    if (poses.some((q) => dist(m, q) < 30)) continue;
+    // Centre de la cote et points qu'elle occupe, numéro compris à gauche.
+    const libre = ([x, y], i) => {
+      const sens = i ? -1 : 1, en = (d) => [x + sens * u[0] * d, y + sens * u[1] * d];
+      for (const recul of [0, 14, 28, 42, 56]) { const c = 10 + recul + long / 2, L = [-15, 0, 15, ...(i ? [] : [long / 2 + 12])].map((d) => en(c + d)); if (L.every((q) => pris.every((o) => dist(o, q) > 13))) return { c: en(c), n: en(c + long / 2 + 12), L }; }
+      return null;
+    };
+    const place = [a, b].map(libre); if (!place[0] || !place[1]) continue;
+    poses.push(m); pris.push(...place[0].L, ...place[1].L); 
     ctx.beginPath(); ctx.moveTo(a[0] + u[0] * 6, a[1] + u[1] * 6); ctx.lineTo(b[0] - u[0] * 6, b[1] - u[1] * 6); ctx.strokeStyle = "rgba(255, 255, 255, .9)"; ctx.lineWidth = 3; ctx.stroke(); ctx.strokeStyle = "#171C1A"; ctx.lineWidth = 1.2; ctx.stroke();
-    ecrire(nomProfil(t), [a[0] + u[0] * 18, a[1] + u[1] * 14], passe ? TEINTES.accent : "#171C1A", 11);
+    // Écrites le long du trait, jamais à l'envers.
+    let angle = Math.atan2(u[1], u[0]); if (Math.cos(angle) < -1e-6) angle += Math.PI;
+    place.forEach((p, i) => { ctx.save(); ctx.translate(...p.c); ctx.rotate(angle); ecrire(nb(s.q[i ? 4 : 2][2], 2), [0, 0], "#171C1A", 11); ctx.restore(); });
+    ecrire(nomProfil(t), place[0].n, passe ? TEINTES.accent : "#171C1A", 11);
   }
   etat.passages.forEach((p, i) => {
     const m = ecranLocal(surAxe(plan.passages[i]).p), pris = choix && choix.type === "passage" && choix.i === i;
@@ -164,8 +179,10 @@ function dessinerTabulation() {
 function cadenas(g, x, y, couleur) { g.beginPath(); g.roundRect(x + 1.5, y + 5, 9, 6.5, 1.5); g.fillStyle = couleur; g.fill(); g.beginPath(); g.arc(x + 6, y + 5, 2.8, Math.PI, 0); g.strokeStyle = couleur; g.lineWidth = 1.5; g.stroke(); }
 // Pente posée sur l'axe, avec une flèche vers l'aval. Bleue, avec un cadenas, si elle est bloquée.
 function etiquetterPente(p) {
-  const c = { ...surAxe((p.s0 + p.s1) / 2), s: (p.s0 + p.s1) / 2 }, [x, y] = ecranLocal(c.p), t = nb(Math.abs(100 * p.p), 1) + " %";
-  ctx.font = police(12); const l = ctx.measureText(t).width + (p.impose ? 50 : 34), pris = choix && choix.type === "pente" && c.s >= choix.s0 && c.s <= choix.s1, plein = p.impose || pris;
+  const t = nb(Math.abs(100 * p.p), 1) + " %"; ctx.font = police(12); const l = ctx.measureText(t).width + (p.impose ? 50 : 34);
+  // Au plus près du milieu, là où elle ne couvre ni cote ni poignée.
+  const lieu = (f) => { const s = p.s0 + f * (p.s1 - p.s0), q = surAxe(s); return { ...q, s, e: ecranLocal(q.p) }; }, libre = ({ e }) => occupes.every((o) => Math.abs(o[0] - e[0]) > l / 2 + 8 || Math.abs(o[1] - e[1]) > 20);
+  const L = [0.5, 0.44, 0.56, 0.38, 0.62, 0.32, 0.68, 0.26, 0.74, 0.2, 0.8].map(lieu), c = L.find(libre) || L[0], [x, y] = c.e, pris = choix && choix.type === "pente" && c.s >= choix.s0 && c.s <= choix.s1, plein = p.impose || pris;
   ctx.beginPath(); ctx.roundRect(x - l / 2, y - 12, l, 24, 7); ctx.fillStyle = p.forte ? TEINTES.alerte : plein ? TEINTES.accent : "#FFF"; ctx.fill(); ctx.strokeStyle = "rgba(17, 22, 20, .35)"; ctx.lineWidth = 1; ctx.stroke();
   const encre = p.forte || plein ? "#FFF" : "#171C1A"; ctx.save(); ctx.translate(x - l / 2 + 15, y); ctx.rotate(-c.d + (p.p > 0 ? Math.PI : 0));
   ctx.beginPath(); ctx.moveTo(-6, 0); ctx.lineTo(6, 0); ctx.moveTo(2, -4); ctx.lineTo(6, 0); ctx.lineTo(2, 4); ctx.strokeStyle = encre; ctx.lineWidth = 1.6; ctx.stroke(); ctx.restore();
