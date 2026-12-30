@@ -6,7 +6,7 @@ function redimensionner() {
 (async function () {
   try {
     const s = JSON.parse(localStorage.getItem("vrd-issimo"));
-    if (s) { Object.assign(vue, s.vue); Object.assign(calques, s.calques); etat.sommets = s.etat.sommets; Object.assign(etat.reglages, s.etat.reglages); }
+    if (s) { Object.assign(vue, s.vue); Object.assign(calques, s.calques); for (const k of ["sommets", "passages", "sections"]) etat[k] = s.etat[k] || []; Object.assign(etat.tabulation, s.etat.tabulation); Object.assign(etat.reglages, s.etat.reglages); }
   } catch (e) { /* première visite ou stockage indisponible */ }
   ouvrirReglages(innerWidth > 1100); montrerProfil("long"); majCalques(); majReglages();
   new ResizeObserver(redimensionner).observe(toile); redimensionner();

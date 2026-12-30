@@ -39,7 +39,7 @@ class Vue3D {
     for (let i = 1; i < S.length; i++) {
       const p = S[i - 1], q = S[i], bande = (t, a, b) => this.quad(t, p.q[a], q.q[a], q.q[b], p.q[b]);
       bande(lots.route, 2, 3); bande(lots.route, 3, 4); bande(lots.accotement, 1, 2); bande(lots.accotement, 4, 5);
-      bande(lots[q.deblai[0] ? "deblai" : "remblai"], 0, 1); bande(lots[q.deblai[1] ? "deblai" : "remblai"], 5, 6);
+      for (const [c, a, b] of [[0, 0, 1], [1, 5, 6]]) bande(lots[q.mur[c] && p.mur[c] ? "mur" : q.deblai[c] ? "deblai" : "remblai"], a, b);
       // Un talus arrêté avant le terrain finit sur un mur.
       for (const [c, k] of [[0, 0], [1, 6]]) if (p.ouvert[c] || q.ouvert[c]) { const f = (o) => [o.q[k][0], o.q[k][1], this.au(o.q[k][0], o.q[k][1])]; this.quad(lots.mur, p.q[k], q.q[k], f(q), f(p)); }
       for (const k of [1, 5]) plis.push(...haut(p.q[k]), ...haut(q.q[k]));

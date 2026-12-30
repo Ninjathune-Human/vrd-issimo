@@ -23,8 +23,45 @@ function ligneListe({ nom, options, valeur, aide, change }) {
   return creer("div", { className: "ligne", title: aide || "" }, creer("span", { textContent: nom }), creer("span", { className: "liste" }, s, chevron()));
 }
 const bouton = (t, f) => creer("button", { className: "petit", type: "button", textContent: t, onclick: f });
-const TALUS = [[0.5, "2/1"], [2 / 3, "3/2"], [1, "1/1"], [1.5, "2/3"], [2, "1/2"], [5, "1/5"], [10, "1/10"]];
-const proche = (v) => TALUS.reduce((m, t) => (Math.abs(t[0] - v) < Math.abs(m - v) ? t[0] : m), 1);
+function ligneBascule({ nom, valeur, aide, change }) {
+  const i = creer("input", { type: "checkbox", className: "bascule", checked: valeur });
+  i.addEventListener("change", () => { change(i.checked); calculer(); valider(); });
+  return creer("label", { className: "ligne", title: aide || "" }, creer("span", { textContent: nom }), i);
+}
+// Abscisse : des mètres, ou un numéro de profil.
+function ligneAbscisse(nom, valeur, change) {
+  const l = ligneNombre({ nom, unite: "m", valeur, aide: "Des mètres, ou un numéro de profil : P4", change: () => {} }), i = l.querySelector("input"), neuf = i.cloneNode(); i.replaceWith(neuf);
+  neuf.addEventListener("focus", () => neuf.select()); neuf.addEventListener("keydown", (e) => { if (e.key === "Enter") neuf.blur(); });
+  neuf.addEventListener("change", () => { const p = neuf.value.trim().match(/^p\s*(\d+)$/i), q = p && plan.tabulation.find((t) => t.n === +p[1]), v = p ? q && q.s : lireNombre(neuf.value); if (v === null || v === undefined) { majReglages(); return; } change(Math.max(0, Math.min(plan.longueur, v))); calculer(); valider(); });
+  return l;
+}
+// Talus : hauteur sur base, écrits base/hauteur. Un mur garde un fruit de 1/1000, que Covadis sait lire.
+const TALUS = [[0.5, "2/1"], [2 / 3, "3/2"], [1, "1/1"], [1.5, "2/3"], [2, "1/2"], [5, "1/5"], [10, "1/10"]].map(([p, t]) => ({ p, t }));
+const mur = (nom) => ({ p: 1000, nom, t: nom + ", 1/1000" });
+const DEBLAIS = [...TALUS, mur("Berlinoise"), mur("Paroi clouée"), mur("Mur")], REMBLAIS = [...TALUS.slice(0, 3), mur("Terre armée"), mur("Mur")];
+const nomTalus = (L, v) => (v.nom ? v.nom : (L.find((q) => Math.abs(q.p - v.p) < 0.01) || { t: "1/" + nb(v.p, 1) }).t);
+function ligneTalus(nom, L, v, change) {
+  const i = L.findIndex((q) => Math.abs(q.p - v.p) < 0.01 && (q.nom || null) === (v.nom || null));
+  return ligneListe({ nom, options: L.map((q, n) => [n, q.t]), valeur: i, aide: "Base sur hauteur. Un mur a un fruit de 1/1000", change: (n) => change({ p: L[n].p, ...(L[n].nom ? { nom: L[n].nom } : {}) }) });
+}
+
+// ---- Sections de talus. Une section touchée pour la première fois n'existe qu'une fois modifiée.
+const bornesSection = () => (choix.i === null ? [choix.neuve.s0, choix.neuve.s1] : plan.sections[choix.i] || [0, 0]);
+function choisirTalus(cote, n) {
+  const S = plan.stations, i = S[n].section[cote]; if (i !== null) { choisir({ type: "section", i }); return; }
+  const pareil = (s) => s.section[cote] === null && s.deblai[cote] === S[n].deblai[cote]; let a = n, b = n; while (a > 0 && pareil(S[a - 1])) a--; while (b < S.length - 1 && pareil(S[b + 1])) b++;
+  proposerSection(S[a].s, S[b].s, cote === 0, cote === 1);
+}
+function proposerSection(s0, s1, gauche, droite) {
+  const R = etat.reglages, v = (p, nom) => ({ p, ...(nom ? { nom } : {}) });
+  choisir({ type: "section", i: null, neuve: { s0, s1, gauche, droite, deblai: v(R.talus_deblai, R.nom_deblai), remblai: v(R.talus_remblai, R.nom_remblai) } });
+}
+function modifierSection(change) {
+  if (choix.i === null) { const { s0, s1, ...reste } = choix.neuve; etat.sections.push({ ...reste, de: enPlan(s0), a: enPlan(s1) }); choix = { type: "section", i: etat.sections.length - 1 }; }
+  Object.assign(etat.sections[choix.i], change);
+}
+const coteSection = (s) => (s.gauche && s.droite ? "deux" : s.gauche ? "gauche" : "droite");
+const resumerSection = (s, i) => { const [a, b] = plan.sections[i], c = { deux: "Deux côtés", gauche: "Gauche", droite: "Droite" }[coteSection(s)]; return `${c}, ${reperer(a)} à ${reperer(b)}`; };
 
 const fonction = () => (FONCTIONS.find((f) => f[2] === etat.reglages.chaussee && f[3] === etat.reglages.accotement) || [""])[0];
 function majReglages() {
@@ -39,14 +76,33 @@ function majReglages() {
       ...(r && r.lacet ? [] : [ligneNombre({ nom: "Clothoïde", unite: "m", valeur: s.lc, auto: r ? r.lc : null, decimales: 0, min: 0, max: 1000, change: poser("lc") })]),
       ligneNombre({ nom: "Surlargeur", unite: "m", valeur: s.sl, auto: r ? r.sl : null, min: 0, max: 10, aide: "Ajoutée à la chaussée, côté intérieur du virage", change: poser("sl") }));
     corps.append(ligneNombre({ nom: "Altitude", unite: "m", valeur: s.z, auto: n ? n.z : null, min: -10, max: 5000, change: poser("z") }), creer("div", { className: "actions" }, bouton("Supprimer le sommet", () => supprimerSommet(choix.i))));
-  } else if (choix) {
-    const s = etat.sommets[choix.i], P = plan ? plan.pentes.filter((q) => q.cote === choix.i) : [], z = P.length && plan.noeuds.find((q) => q.s === P[0].s0), z1 = P.length && plan.noeuds.find((q) => q.s === P.at(-1).s1);
-    $("#rg-titre").textContent = `Alignement ${choix.i + 1}`;
-    corps.append(ligneNombre({ nom: "Pente", unite: "%", valeur: s.p, auto: P.length ? (z1.z - z.z) / (z1.s - z.s) : null, facteur: 100, min: -30, max: 30, aide: "Positive si l'axe monte dans le sens du tracé", change: (v) => { if (v === undefined) delete s.p; else s.p = v; } }),
-      creer("div", { className: "actions" }, bouton("Ajouter un sommet", () => {
-        const a = s, b = etat.sommets[choix.i + 1]; etat.sommets.splice(choix.i + 1, 0, { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, ...(a.p === undefined ? {} : { p: a.p }) });
-        choix = { type: "sommet", i: choix.i + 1 }; calculer(); valider();
+  } else if (choix && !complet()) { choix = null; majReglages();
+  } else if (choix && choix.type === "passage") {
+    const p = etat.passages[choix.i], s = plan.passages[choix.i], q = plan.tabulation.find((t) => t.passage === choix.i), n = plan.noeuds.find((t) => t.passage === choix.i);
+    $("#rg-titre").textContent = "Point de passage" + (q ? " " + nomProfil(q) : "");
+    corps.append(
+      ligneAbscisse("Abscisse", s, (v) => { [p.x, p.y] = enPlan(v); delete p.auto; }),
+      ligneNombre({ nom: "Altitude", unite: "m", valeur: p.z, auto: n ? n.z : null, min: -10, max: 5000, change: (v) => { if (v === undefined) delete p.z; else p.z = v; } }),
+      creer("div", { className: "actions" }, bouton("Supprimer le point", () => supprimerPassage(choix.i))));
+  } else if (choix && choix.type === "pente") {
+    const { s0, s1, s } = choix, P = pentesDe(s0, s1), bloquee = P.length > 0 && P.every((q) => q.impose), moyenne = P.reduce((m, q) => m + q.p * (q.s1 - q.s0), 0) / P.reduce((m, q) => m + q.s1 - q.s0, 0);
+    if (!P.length) { choix = null; majReglages(); return; }
+    $("#rg-titre").textContent = `Pente, ${reperer(P[0].s0)} à ${reperer(P.at(-1).s1)}`;
+    corps.append(
+      ligneNombre({ nom: "Pente", unite: "%", valeur: bloquee ? moyenne : null, auto: moyenne, facteur: 100, min: -30, max: 30, aide: "Positive si l'axe monte dans le sens du tracé. Une pente saisie est bloquée", change: (v) => { if (v === undefined) liberer(s0, s1); else imposer(s0, s1, v); } }),
+      ligneBascule({ nom: "Bloquée", valeur: bloquee, aide: "Une pente bloquée ne change plus quand le reste se rééquilibre", change: (oui) => (oui ? bloquer(s0, s1) : liberer(s0, s1)) }),
+      creer("div", { className: "actions" }, bouton("Point de passage", () => ajouterPassage(s)), bouton("Talus", () => proposerSection(P[0].s0, P.at(-1).s1, true, true)), bouton("Sommet", () => {
+        const i = coteA(s), [x, y] = enPlan(s), a = etat.sommets[i]; etat.sommets.splice(i + 1, 0, { x, y, ...(a.p === undefined ? {} : { p: a.p }) });
+        choix = { type: "sommet", i: i + 1 }; calculer(); valider();
       })));
+  } else if (choix) {
+    const neuf = choix.i === null, v = neuf ? choix.neuve : etat.sections[choix.i], [a, b] = bornesSection(), bout = (cle, s) => { if (neuf) { choix.neuve[cle] = s; } else etat.sections[choix.i][cle === "s0" ? "de" : "a"] = enPlan(s); };
+    $("#rg-titre").textContent = "Talus de la section";
+    corps.append(
+      ligneAbscisse("De", a, (s) => bout("s0", s)), ligneAbscisse("À", b, (s) => bout("s1", s)),
+      ligneListe({ nom: "Côté", options: [["gauche", "Gauche"], ["droite", "Droite"], ["deux", "Deux côtés"]], valeur: coteSection(v), aide: "Dans le sens du tracé", change: (c) => { const o = { gauche: c !== "droite", droite: c !== "gauche" }; if (neuf) Object.assign(choix.neuve, o); else modifierSection(o); } }),
+      ligneTalus("En déblai", DEBLAIS, v.deblai, (d) => modifierSection({ deblai: d })), ligneTalus("En remblai", REMBLAIS, v.remblai, (d) => modifierSection({ remblai: d })));
+    if (!neuf) corps.append(creer("div", { className: "actions" }, bouton("Supprimer la section", () => { etat.sections.splice(choix.i, 1); choix = null; calculer(); valider(); })));
   } else {
     $("#rg-titre").textContent = "Projet";
     corps.append(
@@ -64,9 +120,17 @@ function majReglages() {
       simple("chaussee", { nom: "Chaussée", unite: "m", min: 2, max: 30 }), simple("accotement", { nom: "Accotement", unite: "m", min: 0, max: 10 }),
       simple("devers", { nom: "Pente transversale", unite: "%", facteur: 100, min: 0, max: 7 }), simple("structure", { nom: "Structure", unite: "m", min: 0, max: 2, aide: "Épaisseur de chaussée, terrassée sous le projet" }),
       titre("Terrassements"),
-      ligneListe({ nom: "Talus de déblai", options: TALUS, valeur: proche(R.talus_deblai), aide: "Base sur hauteur", change: (v) => { R.talus_deblai = +v; } }), ligneListe({ nom: "Talus de remblai", options: TALUS.slice(0, 3), valeur: proche(R.talus_remblai), aide: "Base sur hauteur", change: (v) => { R.talus_remblai = +v; } }),
+      ligneTalus("Talus de déblai", DEBLAIS, { p: R.talus_deblai, nom: R.nom_deblai }, (v) => { R.talus_deblai = v.p; R.nom_deblai = v.nom; }), ligneTalus("Talus de remblai", REMBLAIS, { p: R.talus_remblai, nom: R.nom_remblai }, (v) => { R.talus_remblai = v.p; R.nom_remblai = v.nom; }),
+      ...(complet() ? etat.sections.map((s, i) => creer("button", { type: "button", className: "rang", title: `Déblai ${nomTalus(DEBLAIS, s.deblai)}, remblai ${nomTalus(REMBLAIS, s.remblai)}`, onclick: () => choisir({ type: "section", i }) }, resumerSection(s, i), chevron())) : []),
       simple("decapage", { nom: "Terre végétale", unite: "m", min: 0, max: 1, aide: "Épaisseur décapée, hors déblai" }), simple("reemploi", { nom: "Déblais réutilisés", unite: "%", facteur: 100, decimales: 0, min: 0, max: 150 }));
-    if (etat.sommets.length) corps.append(creer("div", { className: "actions" }, bouton("Effacer l'axe", () => { etat.sommets = []; tracer(false); valider(); })));
+    const T = etat.tabulation;
+    if (complet()) corps.append(creer("div", { className: "actions" }, bouton("Ajouter une section", () => proposerSection(0, plan.longueur, true, true))));
+    corps.append(titre("Tabulation"),
+      ligneNombre({ nom: "Un profil tous les", unite: "m", valeur: T.pas, decimales: 1, min: 1, max: 500, change: (v) => { T.pas = v; } }),
+      ligneBascule({ nom: "Aux tangences", valeur: T.tangences, aide: "Un profil au début et à la fin de chaque courbe", change: (v) => { T.tangences = v; } }),
+      ligneNombre({ nom: "Premier numéro", unite: "", valeur: T.premier, decimales: 0, min: 0, max: 9999, change: (v) => { T.premier = Math.round(v); } }));
+    if (complet()) corps.append(creer("div", { className: "actions" }, bouton("Ajouter un point de passage", () => ajouterPassage(curseur === null ? plan.longueur / 2 : curseur))));
+    if (etat.sommets.length) corps.append(creer("div", { className: "actions" }, bouton("Effacer l'axe", () => { viderAxe(); tracer(false); valider(); })));
   }
 }
 function ouvrirReglages(oui) { $("#rg-tete").setAttribute("aria-expanded", String(oui)); $("#rg-corps").hidden = !oui; $("#reglages").classList.toggle("ouvert", oui); }

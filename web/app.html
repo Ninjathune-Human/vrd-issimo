@@ -35,6 +35,7 @@
     <div class="ligne"><span>Fond</span><span class="seg" id="fond" role="group" aria-label="Fond de carte"><button type="button" data-v="photo">Photo</button><button type="button" data-v="plan">Plan</button><button type="button" data-v="lidar">LiDAR</button><button type="button" data-v="blanc">Blanc</button></span></div>
     <label class="ligne"><span>Cadastre</span><input type="checkbox" class="bascule" data-calque="cadastre"></label>
     <label class="ligne"><span>Courbes de niveau</span><input type="checkbox" class="bascule" data-calque="courbes"></label>
+    <label class="ligne"><span>Profils</span><input type="checkbox" class="bascule" data-calque="profils"></label>
   </div>
 </nav>
 
@@ -52,11 +53,11 @@
       <div><dt id="l-solde"></dt><dd id="v-solde"></dd></div>
     </dl>
     <button class="petit" id="b-alertes" type="button" aria-expanded="false" aria-controls="alertes" hidden><span></span><svg class="chevron" viewBox="0 0 20 20" aria-hidden="true"><path d="m6 8 4 4 4-4"/></svg></button>
-    <span class="seg" id="vue-profil" role="group" aria-label="Profil affiché"><button type="button" data-v="long">En long</button><button type="button" data-v="travers">En travers</button></span>
+    <span class="seg" id="vue-profil" role="group" aria-label="Profil affiché"><button type="button" data-v="long"><span class="tel">En long</span><span class="pc">Profils</span></button><button type="button" data-v="travers" class="tel">En travers</button><button type="button" data-v="tableau">Tableau</button></span>
     <button class="petit" id="b-profil" type="button" aria-expanded="true" aria-controls="profil-corps" aria-label="Profils" title="Profils"><svg class="chevron" viewBox="0 0 20 20" aria-hidden="true"><path d="m6 8 4 4 4-4"/></svg></button>
   </header>
   <div id="alertes" class="verre" hidden></div>
-  <div id="profil-corps"><canvas id="long" aria-label="Profil en long"></canvas><canvas id="travers" aria-label="Profil en travers"></canvas></div>
+  <div id="profil-corps"><canvas id="long" aria-label="Profil en long"></canvas><div id="c-travers"><canvas id="travers" aria-label="Profil en travers"></canvas><button class="petit" id="p-avant" type="button" aria-label="Profil précédent" title="Profil précédent"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="m12 5-5 5 5 5"/></svg></button><button class="petit" id="p-apres" type="button" aria-label="Profil suivant" title="Profil suivant"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="m8 5 5 5-5 5"/></svg></button></div><div id="tableau" tabindex="0" aria-label="Tableau des profils"></div></div>
 </section>
 
 <div id="invite" class="verre" role="status" hidden></div>

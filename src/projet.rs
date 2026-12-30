@@ -1,12 +1,14 @@
 //! Projet complet : axe, ligne rouge équilibrée, profils en travers, volumes, courbes de niveau modifiées.
 
-use crate::axe::{tangente, Axe, Sommet};
+use crate::axe::{tangente, Axe, Point, Sommet};
 use crate::long::{altitude, SommetLong};
 use crate::relief::{Relief, P2};
 use crate::travers::{entree_en_terre, surfaces, Cote, Surfaces, P};
 use serde::{Deserialize, Serialize};
 use std::f64::consts::PI;
 
+/// À partir de cette pente, un talus est un mur.
+const PENTE_MUR: f64 = 100.0;
 /// Demi-largeur du terrain lu de part et d'autre de l'axe (m).
 const PORTEE: i32 = 80;
 
@@ -27,11 +29,11 @@ pub struct SommetProjet {
     pub p: Option<f64>,
 }
 
-#[derive(Deserialize, Clone, Copy, Debug, PartialEq)]
+#[derive(Deserialize, Clone, Copy, Debug, Default, PartialEq)]
 #[serde(rename_all = "lowercase")]
-pub enum TypeVoie { Desserte, Montagne, R2, R1 }
+pub enum TypeVoie { Desserte, #[default] Montagne, R2, R1 }
 
-#[derive(Deserialize, Clone, Debug)]
+#[derive(Deserialize, Clone, Debug, Default)]
 pub struct Reglages {
     pub voie: TypeVoie,
     pub chaussee: f64,
@@ -41,6 +43,11 @@ pub struct Reglages {
     /// Pentes des talus, hauteur sur base.
     pub talus_deblai: f64,
     pub talus_remblai: f64,
+    /// Nom de l'ouvrage quand le talus courant est un mur.
+    #[serde(default)]
+    pub nom_deblai: Option<String>,
+    #[serde(default)]
+    pub nom_remblai: Option<String>,
     /// Épaisseurs de la structure de chaussée et de la terre végétale décapée (m).
     pub structure: f64,
     pub decapage: f64,
@@ -79,8 +86,51 @@ pub enum Lacets {
     Autocar,
 }
 
+#[derive(Deserialize, Clone, Debug, Default)]
+pub struct Demande {
+    pub sommets: Vec<SommetProjet>,
+    pub reglages: Reglages,
+    pub equidistance: f64,
+    pub maitresse: f64,
+    #[serde(default)]
+    pub passages: Vec<Passage>,
+    #[serde(default)]
+    pub sections: Vec<SectionTalus>,
+    #[serde(default)]
+    pub tabulation: Tabulation,
+}
+
+/// Point de passage : un profil au droit de ce point, et une rupture possible de la ligne rouge.
+#[derive(Deserialize, Clone, Debug, Default)]
+pub struct Passage {
+    pub x: f64,
+    pub y: f64,
+    /// Altitude imposée, et pente imposée de la section qui en part (m/m).
+    pub z: Option<f64>,
+    pub p: Option<f64>,
+}
+
+/// Talus : hauteur sur base, et nom de l'ouvrage s'il s'agit d'un mur (hauteur 1000 pour base 1, jamais vertical).
+#[derive(Deserialize, Clone, Debug, Default)]
+pub struct Talus { pub p: f64, pub nom: Option<String> }
+
+/// Talus propres à une section d'axe, entre deux points et d'un côté ou des deux. La dernière section l'emporte.
 #[derive(Deserialize, Clone, Debug)]
-pub struct Demande { pub sommets: Vec<SommetProjet>, pub reglages: Reglages, pub equidistance: f64, pub maitresse: f64 }
+pub struct SectionTalus { pub de: P2, pub a: P2, pub gauche: bool, pub droite: bool, pub deblai: Talus, pub remblai: Talus }
+
+#[derive(Deserialize, Clone, Copy, Debug)]
+pub struct Tabulation {
+    /// Un profil tous les `pas` mètres ; 0 : aucun.
+    pub pas: f64,
+    /// Un profil à chaque limite de droite, d'arc et de clothoïde.
+    pub tangences: bool,
+    /// Numéro du premier profil.
+    pub premier: u32,
+}
+
+impl Default for Tabulation {
+    fn default() -> Self { Tabulation { pas: 20.0, tangences: false, premier: 1 } }
+}
 
 /// Valeurs de projet d'un type de voie.
 pub struct Norme {
@@ -188,11 +238,36 @@ pub struct Raccord {
 }
 
 #[derive(Serialize, Clone, Debug)]
-pub struct Pente { pub cote: usize, pub s0: f64, pub s1: f64, pub p: f64, pub impose: bool, pub forte: bool, #[serde(skip)] max: f64 }
+/// Tronçon de la ligne rouge. Sa section part d'un sommet ou d'un point de passage, qui porte la pente imposée.
+pub struct Pente { pub sommet: Option<usize>, pub passage: Option<usize>, pub s0: f64, pub s1: f64, pub p: f64, pub impose: bool, pub forte: bool, #[serde(skip)] max: f64 }
 
 #[derive(Serialize, Clone, Debug)]
 pub struct Noeud { pub s: f64, pub z: f64, pub r: f64, /// Sommet du polygone d'axe, sinon point intermédiaire.
-    pub sommet: Option<usize> }
+    pub sommet: Option<usize>, pub passage: Option<usize> }
+
+/// Profil tabulé.
+#[derive(Serialize, Clone, Debug)]
+pub struct Tabule {
+    pub n: u32,
+    pub s: f64,
+    /// Rang du point de passage, s'il y en a un.
+    pub passage: Option<usize>,
+    pub tn: f64,
+    pub z: f64,
+    pub pente: f64,
+    /// Surfaces du profil (m²) et volumes cumulés depuis l'origine (m³).
+    pub deblai: f64,
+    pub remblai: f64,
+    pub cumul_deblai: f64,
+    pub cumul_remblai: f64,
+    /// Hauteur du talus ou du mur, à gauche et à droite.
+    pub hauteurs: [f64; 2],
+}
+
+/// Mur, d'un seul tenant.
+#[derive(Serialize, Clone, Debug)]
+pub struct Mur { pub nom: String, pub droite: bool, pub s0: f64, pub s1: f64, /// Hauteur maximale, et surface vue de face.
+    pub hauteur: f64, pub surface: f64, #[serde(skip)] derniere: f64, #[serde(skip)] rang: usize }
 
 #[derive(Serialize, Clone, Debug, PartialEq)]
 pub struct Alerte { pub s: f64, pub texte: String }
@@ -212,6 +287,10 @@ pub struct Station {
     pub deblai: [bool; 2],
     /// Talus arrêté avant le terrain.
     pub ouvert: [bool; 2],
+    /// Mur plutôt que talus.
+    pub mur: [bool; 2],
+    /// Section de talus appliquée, à gauche et à droite.
+    pub section: [Option<usize>; 2],
 }
 
 #[derive(Serialize, Default, Debug)]
@@ -236,13 +315,19 @@ pub struct Plan {
     /// Courbes fines des talus, à part : trop serrées pour être toujours montrées.
     pub fines_talus: Vec<f64>,
     pub alertes: Vec<Alerte>,
+    pub tabulation: Vec<Tabule>,
+    pub murs: Vec<Mur>,
+    /// Abscisses des points de passage et des sections de talus.
+    pub passages: Vec<f64>,
+    pub sections: Vec<[f64; 2]>,
 }
 
 #[derive(Clone, Debug)]
 struct Profil { s: f64, x: f64, y: f64, a: f64, /// Courbure, et pentes transversales vers la gauche et la droite.
     k: f64, devers: [f64; 2], /// Rives gauche et droite, surlargeur comprise.
     rive: [f64; 2], /// Profil arrêté par une autre branche de l'axe.
-    borne: [bool; 2], tn: Vec<P>, decape: Vec<P>, z_tn: f64 }
+    borne: [bool; 2], /// Pentes de déblai et de remblai de chaque côté, et section dont elles viennent.
+    talus: [[f64; 2]; 2], section: [Option<usize>; 2], tn: Vec<P>, decape: Vec<P>, z_tn: f64 }
 
 /// Dernier projet calculé, pour lire ses profils en travers.
 pub struct Etude { profils: Vec<Profil>, z: Vec<(f64, f64)>, reglages: Reglages }
@@ -470,8 +555,8 @@ fn virages(axe: &Axe, raccords: &[Raccord], g: &Reglages) -> Vec<Virage> {
     out
 }
 
-/// Abscisses des profils : limites d'éléments, et un pas qui se resserre dans les petits rayons.
-fn abscisses(axe: &Axe) -> Vec<f64> {
+/// Abscisses des profils de calcul : limites d'éléments, un pas qui se resserre dans les petits rayons, et les abscisses demandées.
+fn abscisses(axe: &Axe, demandees: &[f64]) -> Vec<f64> {
     let pas = (axe.longueur() / 300.0).clamp(5.0, 20.0);
     let mut out = vec![0.0];
     for e in axe.elements() {
@@ -480,6 +565,25 @@ fn abscisses(axe: &Axe) -> Vec<f64> {
         out.extend((1..=n as usize).map(|i| e.s + e.l * i as f64 / n));
     }
     out.dedup_by(|b, a| *b - *a < 0.05);
+    let fin = out[out.len() - 1];
+    out.retain(|s| *s == 0.0 || *s == fin || demandees.iter().all(|d| (d - s).abs() > 0.3));
+    out.extend(demandees.iter().filter(|s| **s > 0.01 && **s < fin - 0.01));
+    out.sort_by(f64::total_cmp);
+    out.dedup_by(|b, a| *b - *a < 1e-3);
+    out
+}
+
+/// Profils tabulés : bouts, points de passage, tangences au choix, puis le pas régulier. À moins de 0,50 m, le premier servi reste.
+fn tabuler(axe: &Axe, passages: &[f64], t: &Tabulation) -> Vec<(f64, Option<usize>)> {
+    let l = axe.longueur();
+    let mut out: Vec<(f64, Option<usize>)> = vec![(0.0, None), (l, None)];
+    let mut poser = |s: f64, i: Option<usize>| if s >= 0.0 && s <= l {
+        match out.iter_mut().find(|q| (q.0 - s).abs() < 0.5) { None => out.push((s, i)), Some(q) if q.1.is_none() && i.is_some() => q.1 = i, _ => {} }
+    };
+    for (i, s) in passages.iter().enumerate() { poser(*s, Some(i)); }
+    if t.tangences { for e in axe.elements() { poser(e.s, None); } }
+    if t.pas >= 1.0 { for i in 1..=(l / t.pas) as usize { poser(i as f64 * t.pas, None); } }
+    out.sort_by(|a, b| a.0.total_cmp(&b.0));
     out
 }
 
@@ -500,8 +604,9 @@ fn plateforme(g: &Reglages, virages: &[Virage], s: f64) -> ([f64; 2], [f64; 2]) 
     (pentes, rives)
 }
 
-fn lire_profils(axe: &Axe, virages: &[Virage], relief: &Relief, g: &Reglages) -> Option<Vec<Profil>> {
-    let reperes: Vec<_> = abscisses(axe).into_iter().map(|s| (s, axe.en(s))).collect();
+fn lire_profils(axe: &Axe, virages: &[Virage], relief: &Relief, d: &Demande, sections: &[[f64; 2]], demandees: &[f64]) -> Option<Vec<Profil>> {
+    let g = &d.reglages;
+    let reperes: Vec<_> = abscisses(axe, demandees).into_iter().map(|s| (s, axe.en(s))).collect();
     reperes.iter().map(|&(s, q)| {
         let (sin, cos) = q.a.sin_cos();
         // Un profil s'arrête où une autre partie de l'axe devient plus proche : centre d'une courbe, ou mi-distance d'une autre branche.
@@ -527,42 +632,73 @@ fn lire_profils(axe: &Axe, virages: &[Virage], relief: &Relief, g: &Reglages) ->
         tn.extend(bras(1.0, limite[1].0));
         let decape = tn.iter().map(|p| P { d: p.d, z: p.z - g.decapage }).collect();
         let (devers, rive) = plateforme(g, virages, s);
-        Some(Profil { s, x: q.x, y: q.y, a: q.a, k: q.k, devers, rive, borne: limite.map(|l| l.1), tn, decape, z_tn: centre.z })
+        let section = [0, 1].map(|c| (0..sections.len()).rev().find(|i| {
+            let (b, t) = (sections[*i], &d.sections[*i]);
+            s > b[0] - 1e-3 && s < b[1] + 1e-3 && if c == 0 { t.gauche } else { t.droite }
+        }));
+        let talus = section.map(|i| i.map_or([g.talus_deblai, g.talus_remblai], |i| [d.sections[i].deblai.p, d.sections[i].remblai.p]));
+        Some(Profil { s, x: q.x, y: q.y, a: q.a, k: q.k, devers, rive, borne: limite.map(|l| l.1), talus, section, tn, decape, z_tn: centre.z })
     }).collect()
 }
 
 // ---------------------------------------------------------------- ligne rouge
 
-/// Points de la ligne rouge : sommets de l'axe, bouts des lacets, et points intermédiaires sur les longs alignements libres.
-/// `max` : pente limite de chaque tronçon, prise au bord interne dans un lacet.
-struct Ossature { s: Vec<f64>, sommet: Vec<Option<usize>>, cote: Vec<usize>, max: Vec<f64> }
+/// Point tenu de la ligne rouge : virage ou point de passage.
+struct Tenu { s: f64, demi: f64, max: f64, z: Option<f64>, p: Option<f64>, sommet: Option<usize>, passage: Option<usize>, /// Sommet qui porte la pente de la suite.
+    dernier: Option<usize> }
 
 fn pente_lacet(r: &Raccord, g: &Reglages, n: &Norme) -> f64 {
     g.pente_lacet.unwrap_or(n.pente * ((r.r - g.chaussee / 2.0 - r.sl) / r.r).max(0.3))
 }
 
-fn ossature(raccords: &[Raccord], p: &[SommetProjet], g: &Reglages, n: &Norme) -> Ossature {
-    let mut o = Ossature { s: vec![0.0], sommet: vec![Some(0)], cote: Vec::new(), max: Vec::new() };
-    let serree = |r: &Raccord| pente_lacet(r, g, n);
-    let meneurs: Vec<usize> = (0..raccords.len()).filter(|i| raccords[*i].meneur == *i).collect();
-    for w in meneurs.windows(2) {
-        let (a, b) = (&raccords[w[0]], &raccords[w[1]]);
-        // L'alignement entre deux virages part du dernier sommet du premier.
-        let i = (w[0]..w[1]).rev().find(|j| raccords[*j].meneur == w[0]).unwrap_or(w[0]);
+/// Virages et points de passage, dans l'ordre. Un point de passage au droit d'un virage lui donne son altitude et sa pente.
+fn tenus(raccords: &[Raccord], passages: &[f64], d: &Demande, n: &Norme, bouts: [f64; 2]) -> Vec<Tenu> {
+    let g = &d.reglages;
+    let p = &d.sommets;
+    let mut out: Vec<Tenu> = (0..raccords.len()).filter(|i| raccords[*i].meneur == *i).map(|i| {
+        let r = &raccords[i];
+        let membres = || (0..p.len()).filter(|j| raccords[*j].meneur == i);
+        let bout = if !g.extremites { None } else if i == 0 { Some(bouts[0]) } else if i + 1 == p.len() { Some(bouts[1]) } else { None };
+        let dernier = membres().next_back();
+        Tenu {
+            s: r.s, demi: r.demi, max: if r.lacet { pente_lacet(r, g, n) } else { n.pente }, z: membres().find_map(|j| p[j].z).or(bout),
+            p: dernier.and_then(|j| p[j].p), sommet: Some(i), passage: None, dernier,
+        }
+    }).collect();
+    for (i, s) in passages.iter().enumerate() {
+        let q = &d.passages[i];
+        if let Some(t) = out.iter_mut().find(|t| (t.s - s).abs() < 1.0) {
+            t.z = q.z.or(t.z);
+            t.p = q.p.or(t.p);
+            t.passage = t.passage.or(Some(i));
+        } else { out.push(Tenu { s: *s, demi: 0.0, max: n.pente, z: q.z, p: q.p, sommet: None, passage: Some(i), dernier: None }); }
+    }
+    out.sort_by(|a, b| a.s.total_cmp(&b.s));
+    out
+}
+
+/// Points de la ligne rouge : points tenus, bouts des lacets, et points intermédiaires sur les longues sections libres.
+/// Par tronçon : point tenu dont il part, et pente limite, prise au bord interne dans un lacet.
+struct Ossature { s: Vec<f64>, tenu: Vec<Option<usize>>, origine: Vec<usize>, max: Vec<f64> }
+
+fn ossature(t: &[Tenu], n: &Norme) -> Ossature {
+    let mut o = Ossature { s: vec![0.0], tenu: vec![Some(0)], origine: Vec::new(), max: Vec::new() };
+    for i in 0..t.len() - 1 {
+        let (a, b) = (&t[i], &t[i + 1]);
         let (mut s0, mut s1) = (a.s + a.demi, b.s - b.demi);
-        if p[i].p.is_some() || s1 - s0 < 5.0 { (s0, s1) = (a.s, b.s); }
-        let mut poser = |s: f64, max: f64| { o.s.push(s); o.sommet.push(None); o.cote.push(i); o.max.push(max); };
-        if s0 > a.s { poser(s0, serree(a)); }
-        let parts = if p[i].p.is_some() { 1 } else { ((s1 - s0) / n.pas_long).round().max(1.0) as usize };
+        if a.p.is_some() || s1 - s0 < 5.0 { (s0, s1) = (a.s, b.s); }
+        let mut poser = |s: f64, max: f64| { o.s.push(s); o.tenu.push(None); o.origine.push(i); o.max.push(max); };
+        if s0 > a.s { poser(s0, a.max); }
+        let parts = if a.p.is_some() { 1 } else { ((s1 - s0) / n.pas_long).round().max(1.0) as usize };
         for j in 1..=parts { poser(s0 + (s1 - s0) * j as f64 / parts as f64, n.pente); }
-        if s1 < b.s { poser(b.s, serree(b)); }
-        *o.sommet.last_mut().unwrap() = Some(w[1]);
+        if s1 < b.s { poser(b.s, b.max); }
+        *o.tenu.last_mut().unwrap() = Some(i + 1);
     }
     o
 }
 
 /// Altitudes qui suivent au plus près le terrain relevé de `h`, sous les contraintes : moindres carrés pondérés.
-fn ligne_rouge(o: &Ossature, p: &[SommetProjet], raccords: &[Raccord], profils: &[Profil], g: &Reglages, h: f64) -> Vec<f64> {
+fn ligne_rouge(o: &Ossature, t: &[Tenu], profils: &[Profil], h: f64) -> Vec<f64> {
     const FERME: f64 = 1e8;
     let n = o.s.len();
     let mut base = vec![0.0; n * (n + 1)];
@@ -577,8 +713,8 @@ fn ligne_rouge(o: &Ossature, p: &[SommetProjet], raccords: &[Raccord], profils: 
         let avant = if i > 0 { profils[i - 1].s } else { q.s };
         let apres = profils.get(i + 1).map_or(q.s, |q| q.s);
         let j = o.s.partition_point(|s| *s <= q.s).saturating_sub(1).min(n - 2);
-        let t = (q.s - o.s[j]) / (o.s[j + 1] - o.s[j]);
-        ajouter(&mut base, &[(j, 1.0 - t), (j + 1, t)], q.z_tn + h - z0, (apres - avant) / 2.0 + 1e-3);
+        let u = (q.s - o.s[j]) / (o.s[j + 1] - o.s[j]);
+        ajouter(&mut base, &[(j, 1.0 - u), (j + 1, u)], q.z_tn + h - z0, (apres - avant) / 2.0 + 1e-3);
     }
     let l = |j: usize| o.s[j + 1] - o.s[j];
     // Des ruptures de pente un peu lissées.
@@ -586,14 +722,12 @@ fn ligne_rouge(o: &Ossature, p: &[SommetProjet], raccords: &[Raccord], profils: 
         let (a, b) = (1.0 / l(j - 1), 1.0 / l(j));
         ajouter(&mut base, &[(j - 1, a), (j, -a - b), (j + 1, b)], 0.0, 300.0 * (l(j - 1) + l(j)));
     }
-    for (j, sommet) in o.sommet.iter().enumerate() {
-        let Some(i) = *sommet else { continue };
-        let bout = g.extremites && (i == 0 || i + 1 == p.len());
-        let impose = (0..p.len()).filter(|j| raccords[*j].meneur == i).find_map(|j| p[j].z).or(bout.then(|| if i == 0 { z0 } else { profils[profils.len() - 1].z_tn }));
-        if let Some(z) = impose { ajouter(&mut base, &[(j, 1.0)], z - z0, FERME); }
+    for (j, i) in o.tenu.iter().enumerate() {
+        if let Some(z) = i.and_then(|i| t[i].z) { ajouter(&mut base, &[(j, 1.0)], z - z0, FERME); }
     }
+    let impose = |j: usize| t[o.origine[j]].p;
     for j in 0..n - 1 {
-        if let Some(v) = p[o.cote[j]].p { ajouter(&mut base, &[(j, -1.0), (j + 1, 1.0)], v * l(j), FERME); }
+        if let Some(v) = impose(j) { ajouter(&mut base, &[(j, -1.0), (j + 1, 1.0)], v * l(j), FERME); }
     }
     // Une pente trop forte est rappelée à la limite ; elle se libère dès que le reste du profil la fait redescendre.
     let mut active = vec![0i8; n - 1];
@@ -601,7 +735,7 @@ fn ligne_rouge(o: &Ossature, p: &[SommetProjet], raccords: &[Raccord], profils: 
     for _ in 0..40 {
         let nouvelle: Vec<i8> = (0..n - 1).map(|j| {
             let v = (z[j + 1] - z[j]) / l(j);
-            if p[o.cote[j]].p.is_some() || v.abs() <= o.max[j] { 0 } else if v > 0.0 { 1 } else { -1 }
+            if impose(j).is_some() || v.abs() <= o.max[j] { 0 } else if v > 0.0 { 1 } else { -1 }
         }).collect();
         if nouvelle == active { break; }
         active = nouvelle;
@@ -658,13 +792,13 @@ fn coupe(q: &Profil, (z, p): (f64, f64), g: &Reglages) -> Coupe {
         let (v, rive, bord) = (q.devers[i].clamp(-max, max), q.rive[i], q.rive[i] + g.accotement);
         let r = P { d: sens * rive, z: z + v * rive };
         let b = P { d: sens * bord, z: r.z + v.min(-0.04) * g.accotement };
-        match entree_en_terre(&q.tn, b, cote, g.talus_deblai, g.talus_remblai) {
+        match entree_en_terre(&q.tn, b, cote, q.talus[i][0], q.talus[i][1]) {
             Some(e) => (e.point, b, r, e.deblai, false),
             None => {
                 let fin = if cote == Cote::Gauche { q.tn[0] } else { q.tn[q.tn.len() - 1] };
                 let deblai = fin.z > b.z;
                 let d = if sens * fin.d > bord { fin.d } else { b.d };
-                let m = if deblai { g.talus_deblai } else { -g.talus_remblai };
+                let m = if deblai { q.talus[i][0] } else { -q.talus[i][1] };
                 (P { d, z: b.z + m * (d - b.d).abs() }, b, r, deblai, true)
             }
         }
@@ -703,6 +837,9 @@ fn volumes(profils: &[Profil], z: &[(f64, f64)], g: &Reglages) -> Volumes {
 
 // ---------------------------------------------------------------- projet
 
+/// Au dixième de millimètre : le fruit d'un mur à 1/1000 doit rester lisible.
+fn au_dixieme(v: f64) -> f64 { (v * 1e4).round() / 1e4 }
+
 fn au_cm(v: f64) -> f64 { (v * 100.0).round() / 100.0 }
 
 /// `None` : moins de deux sommets distincts.
@@ -712,14 +849,21 @@ pub fn etudier(d: &Demande, relief: &Relief) -> Option<(Plan, Option<Etude>)> {
     let (axe, raccords) = batir_axe(&d.sommets, g)?;
     let pente_lacet = raccords.iter().find(|r| r.lacet).map(|r| pente_lacet(r, g, &norme));
     let mut plan = Plan { longueur: axe.longueur(), pente_lacet, r_min: norme.r_min, pente_max: norme.pente, raccords, ..Default::default() };
-    plan.axe = abscisses(&axe).into_iter().map(|s| { let q = axe.en(s); [au_cm(q.x), au_cm(q.y)] }).collect();
+    plan.axe = abscisses(&axe, &[]).into_iter().map(|s| { let q = axe.en(s); [au_cm(q.x), au_cm(q.y)] }).collect();
     let virages = virages(&axe, &plan.raccords, g);
-    let Some(profils) = lire_profils(&axe, &virages, relief, g) else { return Some((plan, None)) };
+    let au_droit = |q: P2| axe.projeter(Point { x: q[0], y: q[1] }).0;
+    plan.passages = d.passages.iter().map(|q| au_droit([q.x, q.y])).collect();
+    plan.sections = d.sections.iter().map(|q| { let (a, b) = (au_droit(q.de), au_droit(q.a)); [a.min(b), a.max(b)] }).collect();
+    let tabulation = tabuler(&axe, &plan.passages, &d.tabulation);
+    // Au bout d'une section de talus, un profil de part et d'autre : le changement est franc.
+    let demandees: Vec<f64> = tabulation.iter().map(|q| q.0).chain(plan.sections.iter().flat_map(|q| [q[0] - 0.05, q[0], q[1], q[1] + 0.05])).collect();
+    let Some(profils) = lire_profils(&axe, &virages, relief, d, &plan.sections, &demandees) else { return Some((plan, None)) };
     plan.relief = true;
 
-    let o = ossature(&plan.raccords, &d.sommets, g, &norme);
+    let tenus = tenus(&plan.raccords, &plan.passages, d, &norme, [profils[0].z_tn, profils[profils.len() - 1].z_tn]);
+    let o = ossature(&tenus, &norme);
     let essai = |h: f64| {
-        let z = ligne_rouge(&o, &d.sommets, &plan.raccords, &profils, g, h);
+        let z = ligne_rouge(&o, &tenus, &profils, h);
         let pl = paraboles(&o, &z, &norme);
         let cotes: Vec<(f64, f64)> = profils.iter().map(|q| altitude(&pl, q.s)).collect();
         let v = volumes(&profils, &cotes, g);
@@ -730,18 +874,41 @@ pub fn etudier(d: &Demande, relief: &Relief) -> Option<(Plan, Option<Etude>)> {
 
     let pente = |i: usize| (pl[i + 1].z - pl[i].z) / (pl[i + 1].s - pl[i].s);
     plan.pentes = (0..pl.len() - 1).map(|i| Pente {
-        cote: o.cote[i], s0: pl[i].s, s1: pl[i + 1].s, p: pente(i),
-        impose: d.sommets[o.cote[i]].p.is_some(), forte: pente(i).abs() > o.max[i] + 1e-3, max: o.max[i],
+        sommet: if tenus[o.origine[i]].passage.is_some_and(|q| d.passages[q].p.is_some()) { None } else { tenus[o.origine[i]].dernier }, passage: tenus[o.origine[i]].passage, s0: pl[i].s, s1: pl[i + 1].s, p: pente(i),
+        impose: tenus[o.origine[i]].p.is_some(), forte: pente(i).abs() > o.max[i] + 1e-3, max: o.max[i],
     }).collect();
-    plan.noeuds = pl.iter().zip(&o.sommet).map(|(q, m)| Noeud { s: q.s, z: q.z, r: q.r, sommet: *m }).collect();
-    alerter(&mut plan, d, &norme);
+    plan.noeuds = pl.iter().zip(&o.tenu).map(|(q, m)| Noeud { s: q.s, z: q.z, r: q.r, sommet: m.and_then(|m| tenus[m].sommet), passage: m.and_then(|m| tenus[m].passage) }).collect();
+    for (i, q) in plan.pentes.iter().enumerate() {
+        if let Some(v) = tenus[o.origine[i]].p.filter(|v| (v - q.p).abs() > 5e-4) {
+            plan.alertes.push(Alerte { s: (q.s0 + q.s1) / 2.0, texte: format!("Pente de {:.1} % incompatible avec les altitudes imposées", 100.0 * v).replace('.', ",") });
+        }
+    }
+    alerter(&mut plan, &norme);
 
+    let mut cumul = (0.0, 0.0);
+    let mut avant: Option<(f64, Surfaces)> = None;
+    let mut suite = tabulation.iter().enumerate().peekable();
     for (q, z) in profils.iter().zip(&cotes) {
         let c = coupe(q, *z, g);
+        let f = surfaces(&q.decape, &arase(&c, g.structure));
+        if let Some((s, a)) = avant {
+            cumul.0 += (a.deblai + f.deblai) * (q.s - s) / 2.0;
+            cumul.1 += (a.remblai + f.remblai) * (q.s - s) / 2.0;
+        }
+        avant = Some((q.s, f));
+        let hauteurs = [(c.projet[0].z - c.projet[1].z).abs(), (c.projet[6].z - c.projet[5].z).abs()];
+        while let Some((i, (s, passage))) = suite.next_if(|(_, (s, _))| *s < q.s + 0.02) {
+            plan.tabulation.push(Tabule {
+                n: d.tabulation.premier + i as u32, s: *s, passage: *passage, tn: q.z_tn, z: z.0, pente: z.1,
+                deblai: f.deblai, remblai: f.remblai, cumul_deblai: cumul.0, cumul_remblai: cumul.1, hauteurs,
+            });
+        }
+        let mur = [0, 1].map(|i| q.talus[i][usize::from(!c.deblai[i])] >= PENTE_MUR && hauteurs[i] > 0.05);
+        batir_murs(&mut plan.murs, q, &c, d, hauteurs, mur, plan.stations.len());
         let (sin, cos) = q.a.sin_cos();
         plan.stations.push(Station {
-            s: q.s, tn: q.z_tn, z: z.0, deblai: c.deblai, ouvert: c.ouvert,
-            q: c.projet.map(|p| [au_cm(q.x + p.d * sin), au_cm(q.y - p.d * cos), (p.z * 1000.0).round() / 1000.0]),
+            s: q.s, tn: q.z_tn, z: z.0, deblai: c.deblai, ouvert: c.ouvert, mur, section: q.section,
+            q: c.projet.map(|p| [au_dixieme(q.x + p.d * sin), au_dixieme(q.y - p.d * cos), (p.z * 1000.0).round() / 1000.0]),
         });
         // Une alerte par talus ouvert, au premier profil concerné.
         for (i, nom) in ["gauche", "droit"].iter().enumerate() {
@@ -753,6 +920,25 @@ pub fn etudier(d: &Demande, relief: &Relief) -> Option<(Plan, Option<Etude>)> {
     plan.alertes.sort_by(|a, b| a.s.total_cmp(&b.s));
     courbes_projet(&mut plan, d.equidistance, d.maitresse);
     Some((plan, Some(Etude { profils, z: cotes, reglages: g.clone() })))
+}
+
+/// Prolonge les murs jusqu'au profil `q`, ou en commence. Chacun s'arrête où cesse l'ouvrage.
+fn batir_murs(murs: &mut Vec<Mur>, q: &Profil, c: &Coupe, d: &Demande, hauteurs: [f64; 2], mur: [bool; 2], rang: usize) {
+    for i in [0, 1] {
+        if !mur[i] { continue; }
+        let g = &d.reglages;
+        let nom = match (q.section[i], c.deblai[i]) {
+            (Some(k), true) => &d.sections[k].deblai.nom, (Some(k), false) => &d.sections[k].remblai.nom,
+            (None, true) => &g.nom_deblai, (None, false) => &g.nom_remblai,
+        }.clone().unwrap_or_else(|| "Mur".into());
+        match murs.iter_mut().rev().find(|m| m.droite == (i == 1)) {
+            Some(m) if m.nom == nom && m.rang + 1 == rang => {
+                m.surface += (m.derniere + hauteurs[i]) / 2.0 * (q.s - m.s1);
+                (m.s1, m.derniere, m.hauteur, m.rang) = (q.s, hauteurs[i], m.hauteur.max(hauteurs[i]), rang);
+            }
+            _ => murs.push(Mur { nom, droite: i == 1, s0: q.s, s1: q.s, hauteur: hauteurs[i], surface: 0.0, derniere: hauteurs[i], rang }),
+        }
+    }
 }
 
 /// Relève ou abaisse la ligne rouge jusqu'à ce que les déblais réutilisables couvrent les remblais.
@@ -779,18 +965,15 @@ fn equilibrer<A, B>(essai: impl Fn(f64) -> (A, B, Volumes)) -> (A, B, Volumes) {
     dernier
 }
 
-fn alerter(plan: &mut Plan, d: &Demande, n: &Norme) {
+fn alerter(plan: &mut Plan, n: &Norme) {
     let virgule = |t: String| t.replace('.', ",");
-    let mut a = Vec::new();
+    let mut a = std::mem::take(&mut plan.alertes);
     for (_, r) in plan.raccords.iter().enumerate().filter(|(i, r)| r.meneur == *i) {
         if r.serre { a.push(Alerte { s: r.s, texte: "Lacet trop fermé, ses branches se chevauchent".into() }); }
         else if r.reduit { a.push(Alerte { s: r.s, texte: format!("Rayon ramené à {:.0} m, faute de place", r.r) }); }
     }
     for p in &plan.pentes {
         let s = (p.s0 + p.s1) / 2.0;
-        if let Some(v) = d.sommets[p.cote].p.filter(|v| (v - p.p).abs() > 5e-4) {
-            a.push(Alerte { s, texte: virgule(format!("Pente de {:.1} % incompatible avec les altitudes imposées", 100.0 * v)) });
-        }
         if p.forte { a.push(Alerte { s, texte: virgule(format!("Pente de {:.1} %, maximum {:.1} %", 100.0 * p.p.abs(), 100.0 * p.max)) }); }
     }
     for i in 1..plan.noeuds.len() - 1 {

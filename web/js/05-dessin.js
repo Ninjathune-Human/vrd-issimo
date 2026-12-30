@@ -65,13 +65,13 @@ function dessinerProjet() {
   for (const [cote, pied, bord] of [[0, 0, 1], [1, 6, 5]]) {
     for (const deblai of [true, false]) {
       ctx.beginPath();
-      for (let i = 1; i < S.length; i++) if (S[i].deblai[cote] === deblai) chemin([S[i - 1].q[bord], S[i].q[bord], S[i].q[pied], S[i - 1].q[pied]], true);
+      for (let i = 1; i < S.length; i++) if (S[i].deblai[cote] === deblai && !S[i].mur[cote]) chemin([S[i - 1].q[bord], S[i].q[bord], S[i].q[pied], S[i - 1].q[pied]], true);
       ctx.fillStyle = ctx.strokeStyle = deblai ? TEINTES.deblai : TEINTES.remblai; ctx.globalAlpha = 0.85; ctx.fill(); ctx.globalAlpha = 1;
     }
     if (e > 1.2) {
       ctx.beginPath(); let prochain = 0, rang = 0; const pas = Math.max(2.5, 7 / e);
       for (const s of S) {
-        if (s.s < prochain) continue; prochain = s.s + pas; rang++;
+        if (s.s < prochain || s.mur[cote]) continue; prochain = s.s + pas; rang++;
         const [c, f] = s.deblai[cote] ? [s.q[pied], s.q[bord]] : [s.q[bord], s.q[pied]], t = rang % 2 ? 0.95 : 0.45;
         ctx.moveTo(c[0], c[1]); ctx.lineTo(c[0] + (f[0] - c[0]) * t, c[1] + (f[1] - c[1]) * t);
       }
@@ -79,6 +79,9 @@ function dessinerProjet() {
     }
   }
   ctx.fillStyle = "#C9CDC6"; bande(1, 5);
+  // Murs : un trait fort en bord de plate-forme.
+  ctx.beginPath(); for (const [cote, bord] of [[0, 1], [1, 5]]) for (let i = 1; i < S.length; i++) if (S[i].mur[cote] && S[i - 1].mur[cote]) chemin([S[i - 1].q[bord], S[i].q[bord]]);
+  ctx.strokeStyle = "#171C1A"; ctx.lineWidth = 4 / e; ctx.stroke();
   ctx.fillStyle = "#6F7678"; bande(2, 4);
   const serre = courbes.equidistance / Math.max(etat.reglages.talus_deblai, etat.reglages.talus_remblai) * e;
   if (calques.courbes) for (const [L, l, visible] of [[plan.fines, 0.9, courbes.espacement * e > 4], [plan.fines_talus, 0.9, serre > 6], [plan.maitresses, 1.6, true]]) {
@@ -95,16 +98,18 @@ function dessinerAxe() {
   if (plan) {
     ctx.beginPath(); chemin(plan.axe.map(ecranLocal)); ctx.strokeStyle = "#FFF"; ctx.lineWidth = complet() ? 1.6 : 4; ctx.setLineDash(complet() ? [14, 5, 3, 5] : []); ctx.stroke(); ctx.setLineDash([]);
   }
-  if (choix && choix.type === "cote" && complet()) {
-    const R = plan.pentes.filter((p) => p.cote === choix.i), a = R.length ? R[0].s0 : 0, b = R.length ? R.at(-1).s1 : 0, L = [surAxe(a).p, ...plan.stations.filter((s) => s.s > a && s.s < b).map((s) => s.q[3]), surAxe(b).p];
+  const portee = complet() && choix && (choix.type === "pente" ? [choix.s0, choix.s1] : choix.type === "section" ? bornesSection() : null);
+  if (portee) {
+    const [a, b] = portee, L = [surAxe(a).p, ...plan.stations.filter((s) => s.s > a && s.s < b).map((s) => s.q[3]), surAxe(b).p];
     ctx.beginPath(); chemin(L.map(ecranLocal)); ctx.strokeStyle = TEINTES.accent; ctx.lineWidth = 4; ctx.stroke();
   }
   etiquettes = [];
   if (complet()) {
     // Une étiquette par pente ; trop serrées, une seule par alignement, avec sa pente moyenne.
     const e = 1 / (repere.k * parPixel());
+    if (calques.profils) dessinerTabulation();
     for (let i = 0, S = plan.pentes; i < S.length;) {
-      const c = S.filter((p) => p.cote === S[i].cote), a = c[0], b = c.at(-1); i += c.length;
+      const c = S.filter((p) => porteur(p) === porteur(S[i])), a = c[0], b = c.at(-1); i += c.length;
       if (c.every((p) => (p.s1 - p.s0) * e > 84)) c.forEach(etiquetterPente);
       else if ((b.s1 - a.s0) * e > 64) etiquetterPente({ ...a, s1: b.s1, p: c.reduce((s, p) => s + p.p * (p.s1 - p.s0), 0) / (b.s1 - a.s0), forte: c.some((p) => p.forte) });
     }
@@ -122,8 +127,8 @@ function dessinerAxe() {
     ctx.beginPath(); ctx.arc(s[0], s[1], 7, 0, 2 * Math.PI); ctx.fillStyle = pris ? TEINTES.accent : "#FFF"; ctx.fill(); ctx.strokeStyle = pris ? "#FFF" : "#171C1A"; ctx.lineWidth = 2; ctx.stroke();
   });
 }
-function ecrire(t, [x, y], couleur) {
-  ctx.font = police(12); ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.lineJoin = "round"; ctx.lineWidth = 4; ctx.strokeStyle = "rgba(255, 255, 255, .9)"; ctx.strokeText(t, x, y); ctx.fillStyle = couleur; ctx.fillText(t, x, y);
+function ecrire(t, [x, y], couleur, taille = 12) {
+  ctx.font = police(taille); ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.lineJoin = "round"; ctx.lineWidth = 4; ctx.strokeStyle = "rgba(255, 255, 255, .9)"; ctx.strokeText(t, x, y); ctx.fillStyle = couleur; ctx.fillText(t, x, y);
 }
 // Poignée du rayon : au centre d'un lacet, au milieu d'un arc, ou un peu plus loin sur la bissectrice quand l'arc touche presque le sommet.
 function bissectrice(i) {
@@ -138,13 +143,33 @@ function bissectrice(i) {
 }
 const poigneeVisible = (i) => i > 0 && i < etat.sommets.length - 1 && plan.raccords[i].r > 0 && plan.raccords[i].meneur === i && bissectrice(i).visible;
 function poigneeRayon(i) { const { s, m, d } = bissectrice(i); return [s[0] + m[0] * d, s[1] + m[1] * d]; }
-// Pente posée sur l'axe, avec une flèche vers l'aval. Bleue si elle est imposée.
+// Profils tabulés : un trait en travers et leur numéro, tant qu'ils ne se touchent pas ; un losange aux points de passage.
+const losange = (g, [x, y], r) => { g.beginPath(); g.moveTo(x, y - r); g.lineTo(x + r, y); g.lineTo(x, y + r); g.lineTo(x - r, y); g.closePath(); };
+function dessinerTabulation() {
+  // Les points de passage prennent leur place d'abord.
+  const poses = []; ctx.lineCap = "butt";
+  for (const t of [...plan.tabulation].sort((a, b) => (a.passage === null) - (b.passage === null))) {
+    const s = plan.stations.find((q) => q.s >= t.s - 1e-6) || plan.stations.at(-1), [a, b] = [s.q[1], s.q[5]].map(ecranLocal), l = dist(a, b) || 1, u = [(a[0] - b[0]) / l, (a[1] - b[1]) / l], passe = t.passage !== null, m = ecranLocal(s.q[3]);
+    if (m[0] < -50 || m[0] > W + 50 || m[1] < -50 || m[1] > H + 50) continue;
+    if (poses.some((q) => dist(m, q) < 30)) continue; poses.push(m);
+    ctx.beginPath(); ctx.moveTo(a[0] + u[0] * 6, a[1] + u[1] * 6); ctx.lineTo(b[0] - u[0] * 6, b[1] - u[1] * 6); ctx.strokeStyle = "rgba(255, 255, 255, .9)"; ctx.lineWidth = 3; ctx.stroke(); ctx.strokeStyle = "#171C1A"; ctx.lineWidth = 1.2; ctx.stroke();
+    ecrire(nomProfil(t), [a[0] + u[0] * 18, a[1] + u[1] * 14], passe ? TEINTES.accent : "#171C1A", 11);
+  }
+  etat.passages.forEach((p, i) => {
+    const m = ecranLocal(surAxe(plan.passages[i]).p), pris = choix && choix.type === "passage" && choix.i === i;
+    losange(ctx, m, 8); ctx.fillStyle = pris || p.z !== undefined ? TEINTES.accent : "#FFF"; ctx.fill(); ctx.strokeStyle = pris ? "#FFF" : "#171C1A"; ctx.lineWidth = 2; ctx.stroke();
+  });
+}
+// Cadenas fermé, dans une boîte de 12.
+function cadenas(g, x, y, couleur) { g.beginPath(); g.roundRect(x + 1.5, y + 5, 9, 6.5, 1.5); g.fillStyle = couleur; g.fill(); g.beginPath(); g.arc(x + 6, y + 5, 2.8, Math.PI, 0); g.strokeStyle = couleur; g.lineWidth = 1.5; g.stroke(); }
+// Pente posée sur l'axe, avec une flèche vers l'aval. Bleue, avec un cadenas, si elle est bloquée.
 function etiquetterPente(p) {
-  const c = surAxe((p.s0 + p.s1) / 2), [x, y] = ecranLocal(c.p), t = nb(Math.abs(100 * p.p), 1) + " %";
-  ctx.font = police(12); const l = ctx.measureText(t).width + 34, pris = choix && choix.type === "cote" && choix.i === p.cote, plein = p.impose || pris;
+  const c = { ...surAxe((p.s0 + p.s1) / 2), s: (p.s0 + p.s1) / 2 }, [x, y] = ecranLocal(c.p), t = nb(Math.abs(100 * p.p), 1) + " %";
+  ctx.font = police(12); const l = ctx.measureText(t).width + (p.impose ? 50 : 34), pris = choix && choix.type === "pente" && c.s >= choix.s0 && c.s <= choix.s1, plein = p.impose || pris;
   ctx.beginPath(); ctx.roundRect(x - l / 2, y - 12, l, 24, 7); ctx.fillStyle = p.forte ? TEINTES.alerte : plein ? TEINTES.accent : "#FFF"; ctx.fill(); ctx.strokeStyle = "rgba(17, 22, 20, .35)"; ctx.lineWidth = 1; ctx.stroke();
   const encre = p.forte || plein ? "#FFF" : "#171C1A"; ctx.save(); ctx.translate(x - l / 2 + 15, y); ctx.rotate(-c.d + (p.p > 0 ? Math.PI : 0));
   ctx.beginPath(); ctx.moveTo(-6, 0); ctx.lineTo(6, 0); ctx.moveTo(2, -4); ctx.lineTo(6, 0); ctx.lineTo(2, 4); ctx.strokeStyle = encre; ctx.lineWidth = 1.6; ctx.stroke(); ctx.restore();
   ctx.textAlign = "left"; ctx.textBaseline = "middle"; ctx.fillStyle = encre; ctx.fillText(t, x - l / 2 + 26, y + 0.5);
-  etiquettes.push({ x, y, l, cote: p.cote });
+  if (p.impose) cadenas(ctx, x + l / 2 - 19, y - 7, encre);
+  etiquettes.push({ x, y, l, s0: p.s0, s1: p.s1 });
 }

@@ -7,15 +7,22 @@ function viser(p, large) {
   const k = large ? 1.7 : 1, P = etat.sommets.map((s) => versEcran([s.x, s.y]));
   const i = P.findIndex((s) => dist(s, p) < 12 * k); if (i >= 0) return { type: "sommet", i };
   if (!plan || trace) return null;
+  if (complet() && calques.profils) { const j = etat.passages.findIndex((_, n) => dist(ecranLocal(surAxe(plan.passages[n]).p), p) < 11 * k); if (j >= 0) return { type: "passage", i: j }; }
   const r = plan.raccords.findIndex((q, j) => poigneeVisible(j) && dist(poigneeRayon(j), p) < 10 * k); if (r >= 0) return { type: "rayon", i: r };
-  const e = etiquettes.find((q) => Math.abs(q.x - p[0]) < q.l / 2 + 2 && Math.abs(q.y - p[1]) < 12 * k); if (e) return { type: "pente", i: e.cote };
-  const c = P.findIndex((s, j) => j > 0 && surSegment(p, P[j - 1], s) < 7 * k); if (c > 0) return { type: "cote", i: c - 1 };
+  const e = etiquettes.find((q) => Math.abs(q.x - p[0]) < q.l / 2 + 2 && Math.abs(q.y - p[1]) < 12 * k); if (e) return { type: "etiquette", s0: e.s0, s1: e.s1, s: (e.s0 + e.s1) / 2 };
+  const c = P.findIndex((s, j) => j > 0 && surSegment(p, P[j - 1], s) < 7 * k); if (c > 0 && !complet()) return { type: "cote", i: c - 1, s: 0 };
   if (complet()) {
     const A = plan.stations.map((s) => ecranLocal(s.q[3])), j = A.findIndex((s, n) => n > 0 && surSegment(p, A[n - 1], s) < 9 * k);
-    if (j > 0) return { type: "cote", i: plan.pentes.find((q) => q.s1 >= plan.stations[j].s - 0.01).cote };
+    if (j > 0) { const s = (plan.stations[j - 1].s + plan.stations[j].s) / 2; return { type: "cote", i: coteA(s), s }; }
+    if (c > 0) return { type: "cote", i: c - 1, s: plan.stations.reduce((m, s, n) => { const d = dist(A[n], p); return d < m.d ? { d, s: s.s } : m; }, { d: Infinity }).s };
+    const q = deLocal2(p); for (const [cote, pied, bord] of [[0, 0, 1], [1, 6, 5]]) for (let n = 1; n < plan.stations.length; n++) { const [a, b] = [plan.stations[n - 1], plan.stations[n]]; if (dansQuad(q, [a.q[bord], b.q[bord], b.q[pied], a.q[pied]]) || (b.mur[cote] && surSegment(p, ecranLocal(a.q[bord]), ecranLocal(b.q[bord])) < 6 * k)) return { type: "talus", cote, n }; }
   }
   return null;
 }
+// Côté du polygone d'axe qui passe à une abscisse.
+const coteA = (s) => Math.min(etat.sommets.length - 2, Math.max(0, plan.raccords.findLastIndex((r) => r.s <= s)));
+const deLocal2 = (p) => versLocal(deEcran(p));
+const dansQuad = (p, Q) => { let d = false; for (let i = 0, j = 3; i < 4; j = i++) if ((Q[i][1] > p[1]) !== (Q[j][1] > p[1]) && p[0] < (Q[j][0] - Q[i][0]) * (p[1] - Q[i][1]) / (Q[j][1] - Q[i][1]) + Q[i][0]) d = !d; return d; };
 const point = (e) => [e.clientX, e.clientY];
 toile.addEventListener("pointerdown", (e) => {
   if (e.button > 0 && e.button !== 1) return;
@@ -44,6 +51,7 @@ toile.addEventListener("pointermove", (e) => {
     if (c && c.type === "cote") { etat.sommets.splice(c.i + 1, 0, {}); if (etat.sommets[c.i].p !== undefined) delete etat.sommets[c.i].p; c.type = "sommet"; c.i++; choix = null; }
   }
   if (c && c.type === "sommet") { const [x, y] = deEcran(p); Object.assign(etat.sommets[c.i], { x, y }); recalculer(); }
+  else if (c && c.type === "passage") { const [x, y] = deEcran(p); Object.assign(etat.passages[c.i], { x, y }); recalculer(); }
   else if (c && c.type === "rayon") {
     const { s, m, f } = bissectrice(c.i), d = (q) => (q[0] - s[0]) * m[0] + (q[1] - s[1]) * m[1];
     if (geste.r0 === undefined) geste.r0 = plan.raccords[c.i].r;
@@ -57,9 +65,20 @@ function relacher(e) {
   if (calcul) { cancelAnimationFrame(calcul); calcul = 0; calculer(); }
   geste = null; if (!g || e.type === "pointercancel") return;
   const c = g.cible;
-  if (g.bouge) { if (c && c.type !== "pente") { if (c.type === "rayon") calculer(); valider(); if (choix && c.type === "sommet") choisir({ type: "sommet", i: c.i }); } else enregistrer(); return; }
+  if (g.bouge) {
+    if (c && ["sommet", "rayon", "passage"].includes(c.type)) {
+      if (c.type === "rayon") calculer();
+      if (c.type === "passage" && complet()) { const [x, y] = enPlan(plan.passages[c.i]); Object.assign(etat.passages[c.i], { x, y }); } // ramené sur l'axe
+      valider(); if (choix && c.type !== "rayon") choisir({ type: c.type, i: c.i });
+    } else enregistrer();
+    return;
+  }
   if (trace) { poser(g.p0); return; }
-  choisir(c ? { type: c.type === "pente" || c.type === "cote" ? "cote" : "sommet", i: c.i } : null);
+  if (!c) choisir(null);
+  else if (c.type === "etiquette") choisir({ type: "pente", s0: c.s0, s1: c.s1, s: c.s });
+  else if (c.type === "cote") { if (!complet()) return; const q = penteA(c.s); choisir({ type: "pente", s0: q.s0, s1: q.s1, s: c.s }); }
+  else if (c.type === "talus") choisirTalus(c.cote, c.n);
+  else choisir({ type: c.type === "passage" ? "passage" : "sommet", i: c.i });
 }
 toile.addEventListener("pointerup", relacher); toile.addEventListener("pointercancel", relacher);
 // Sans cela, un panneau ouvert par le toucher recevrait aussi le clic qui le suit.
@@ -82,5 +101,5 @@ window.addEventListener("keydown", (e) => {
   if ((e.ctrlKey || e.metaKey) && !champ) { const k = e.key.toLowerCase(); if (k === "z") { e.preventDefault(); e.shiftKey ? retablir() : annuler(); } else if (k === "y") { e.preventDefault(); retablir(); } return; }
   if (champ) return;
   if (e.key === "Escape" || (e.key === "Enter" && trace)) { if (trace) tracer(false); else choisir(null); ouvrirCalques(false); ouvrirAlertes(false); }
-  else if ((e.key === "Delete" || e.key === "Backspace") && choix && choix.type === "sommet") supprimerSommet(choix.i);
+  else if ((e.key === "Delete" || e.key === "Backspace") && choix) { if (choix.type === "sommet") supprimerSommet(choix.i); else if (choix.type === "passage") supprimerPassage(choix.i); }
 });

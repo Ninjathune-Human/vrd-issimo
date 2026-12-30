@@ -1,4 +1,4 @@
-use vrd_issimo::projet::{etudier, Demande, Lacets, Plan, Reglages, SommetProjet, TypeVoie};
+use vrd_issimo::projet::{etudier, Demande, Lacets, Passage, Plan, Reglages, SectionTalus, SommetProjet, Tabulation, Talus, TypeVoie};
 use vrd_issimo::relief::{courbes, Relief};
 
 fn relief(f: impl Fn(f64, f64) -> f64) -> Relief {
@@ -7,10 +7,10 @@ fn relief(f: impl Fn(f64, f64) -> f64) -> Relief {
     Relief { o: [-100.0, -200.0], pas: [1.0, 1.0], nx, z }
 }
 fn reglages() -> Reglages {
-    Reglages { voie: TypeVoie::Desserte, chaussee: 6.0, accotement: 1.0, devers: 0.025, talus_deblai: 1.0, talus_remblai: 2.0 / 3.0, structure: 0.4, decapage: 0.2, reemploi: 1.0, extremites: true, r_min: None, pente_max: None, pente_lacet: None, neige: false, vitesse: 40.0, lacets: Lacets::Partage }
+    Reglages { voie: TypeVoie::Desserte, chaussee: 6.0, accotement: 1.0, devers: 0.025, talus_deblai: 1.0, talus_remblai: 2.0 / 3.0, structure: 0.4, decapage: 0.2, reemploi: 1.0, extremites: true, nom_deblai: None, nom_remblai: None, r_min: None, pente_max: None, pente_lacet: None, neige: false, vitesse: 40.0, lacets: Lacets::Partage }
 }
 fn sommet(x: f64, y: f64) -> SommetProjet { SommetProjet { x, y, ..Default::default() } }
-fn demande(sommets: Vec<SommetProjet>) -> Demande { Demande { sommets, reglages: reglages(), equidistance: 1.0, maitresse: 5.0 } }
+fn demande(sommets: Vec<SommetProjet>) -> Demande { Demande { sommets, reglages: reglages(), equidistance: 1.0, maitresse: 5.0, ..Default::default() } }
 fn plan(d: &Demande, r: &Relief) -> Plan { etudier(d, r).expect("axe").0 }
 /// Versant ondulé.
 fn versant(x: f64, y: f64) -> f64 { 100.0 + 0.06 * x + 0.12 * y + 4.0 * (x / 40.0).sin() }
@@ -34,7 +34,7 @@ fn pente_imposee_tenue_et_terres_equilibrees() {
     let mut d = demande(s);
     d.reglages.extremites = false;
     let p = plan(&d, &relief(versant));
-    let q: Vec<_> = p.pentes.iter().filter(|q| q.cote == 1).collect();
+    let q: Vec<_> = p.pentes.iter().filter(|q| q.sommet == Some(1)).collect();
     assert_eq!(q.len(), 1);
     assert!((q[0].p - 0.03).abs() < 1e-5 && q[0].impose);
     assert!(p.volumes.solde.abs() <= 0.003 * (p.volumes.deblai + p.volumes.remblai) + 0.5, "{:?}", p.volumes);
@@ -276,4 +276,57 @@ fn pente_resultante_limitee() {
     let m = p.stations.iter().min_by(|a, b| (a.s - p.raccords[1].s + 8.0).abs().total_cmp(&(b.s - p.raccords[1].s + 8.0).abs())).unwrap();
     let devers = (m.q[4][2] - m.z).abs() / (m.q[4][0] - m.q[3][0]).hypot(m.q[4][1] - m.q[3][1]);
     assert!(devers < 0.0445, "{devers}");
+}
+
+fn droite() -> Demande { demande(vec![sommet(0.0, 0.0), sommet(205.0, 0.0)]) }
+
+#[test]
+fn tabulation_numerotee() {
+    let mut d = droite();
+    d.passages = vec![Passage { x: 47.3, y: 2.0, ..Default::default() }, Passage { x: 100.2, y: 0.0, ..Default::default() }];
+    d.tabulation = Tabulation { pas: 50.0, tangences: false, premier: 1 };
+    let p = plan(&d, &relief(versant));
+    let l: Vec<_> = p.tabulation.iter().map(|t| (t.n, (t.s * 10.0).round() / 10.0, t.passage)).collect();
+    // 100 m se confond avec le point de passage à 100,2 m.
+    assert_eq!(l, vec![(1, 0.0, None), (2, 47.3, Some(0)), (3, 50.0, None), (4, 100.2, Some(1)), (5, 150.0, None), (6, 200.0, None), (7, 205.0, None)]);
+    // Un vrai profil de calcul à chacun, et des cumuls qui finissent aux volumes du projet.
+    assert!(p.tabulation.iter().all(|t| p.stations.iter().any(|s| (s.s - t.s).abs() < 1e-6 && s.z == t.z)));
+    let f = p.tabulation.last().unwrap();
+    assert!((f.cumul_deblai - p.volumes.deblai).abs() < 1e-6 && (f.cumul_remblai - p.volumes.remblai).abs() < 1e-6);
+}
+
+#[test]
+fn pente_bloquee_entre_deux_points_de_passage() {
+    let mut d = droite();
+    d.passages = vec![Passage { x: 60.0, y: 0.0, p: Some(0.05), ..Default::default() }, Passage { x: 130.0, y: 0.0, ..Default::default() }];
+    let p = plan(&d, &relief(versant));
+    let q: Vec<_> = p.pentes.iter().filter(|q| q.impose).collect();
+    assert!(q.len() == 1 && (q[0].p - 0.05).abs() < 1e-5 && (q[0].s0 - 60.0).abs() < 1e-6 && (q[0].s1 - 130.0).abs() < 1e-6, "{q:?}");
+    assert!(p.volumes.solde.abs() <= 0.003 * (p.volumes.deblai + p.volumes.remblai) + 0.5);
+    // Altitude imposée au point de passage.
+    d.passages[1].z = Some(110.0);
+    let p = plan(&d, &relief(versant));
+    assert!((p.noeuds.iter().find(|n| n.passage == Some(1)).unwrap().z - 110.0).abs() < 1e-3);
+}
+
+#[test]
+fn mur_a_un_pour_mille_sur_une_section() {
+    // Voie 3 m au-dessus d'un terrain plat ; terre armée à droite entre 50 et 150 m.
+    let mut d = droite();
+    d.sommets[0].z = Some(103.0);
+    d.sommets[0].p = Some(0.0);
+    d.reglages.extremites = false;
+    let talus = Talus { p: 2.0 / 3.0, nom: None };
+    d.sections = vec![SectionTalus { de: [50.0, 0.0], a: [150.0, 0.0], gauche: false, droite: true, deblai: talus, remblai: Talus { p: 1000.0, nom: Some("Terre armée".into()) } }];
+    let p = plan(&d, &relief(|_, _| 100.0));
+    let m = &p.murs;
+    let h = 3.0 - 0.075 - 0.04;
+    assert!(m.len() == 1 && m[0].droite && m[0].nom == "Terre armée", "{m:?}");
+    assert!((m[0].s0 - 50.0).abs() < 0.06 && (m[0].s1 - 150.0).abs() < 0.06 && (m[0].hauteur - h).abs() < 0.01 && (m[0].surface - 100.0 * h).abs() < 0.5, "{m:?}");
+    // Le pied reste décalé de h / 1000 : jamais deux points à la même place en plan.
+    let s = p.stations.iter().find(|s| (s.s - 100.0).abs() < 1e-6).unwrap();
+    let fruit = (s.q[6][0] - s.q[5][0]).hypot(s.q[6][1] - s.q[5][1]);
+    assert!((fruit - h / 1000.0).abs() < 2e-4, "{fruit}");
+    // Hors de la section et de l'autre côté, le talus courant.
+    assert!(!s.mur[0] && p.stations.iter().filter(|s| s.s < 49.9 || s.s > 150.1).all(|s| !s.mur[1] && (s.q[6][1] - s.q[5][1]).abs() > 4.0));
 }

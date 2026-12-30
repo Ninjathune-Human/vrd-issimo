@@ -122,9 +122,26 @@ i.deblai { background: var(--deblai); } i.remblai { background: var(--remblai); 
 #alertes { position: absolute; right: 12px; bottom: calc(100% + 8px); width: 340px; max-width: 100%; max-height: 40vh; overflow: auto; padding: 6px; }
 #alertes button { display: flex; justify-content: space-between; align-items: center; gap: 12px; width: 100%; min-height: var(--h); padding: 6px 10px; border: 0; border-radius: 10px; background: none; text-align: left; cursor: pointer; }
 #alertes span { flex: none; color: var(--texte-2); font-variant-numeric: tabular-nums; }
-#profil-corps { display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr) 320px; height: 176px; }
+#profil-corps { display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr) 320px; height: 196px; }
 #profil-corps canvas { width: 100%; height: 100%; display: block; min-width: 0; min-height: 0; touch-action: none; }
-#vue-profil { display: none; }
+#c-travers { position: relative; min-width: 0; min-height: 0; }
+#c-travers .petit { position: absolute; top: 2px; }
+#p-avant { left: 44px; } #p-apres { right: 10px; }
+#tableau { display: none; }
+#profil-corps.en-tableau { grid-template-columns: minmax(0, 1fr); }
+#profil-corps.en-tableau > :not(#tableau) { display: none; }
+#profil-corps.en-tableau > #tableau { display: block; background: var(--plein); overflow: auto; overscroll-behavior: contain; outline: none; border-radius: 0 0 16px 16px; }
+#tableau table { width: 100%; border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; }
+#tableau th { position: sticky; top: 0; padding: 4px 12px 6px; background: var(--plein); color: var(--texte-2); font-weight: 600; text-align: right; white-space: nowrap; }
+#tableau td { height: var(--c); padding: 0 12px; text-align: right; white-space: nowrap; }
+#tableau :is(th, td):first-child { position: sticky; left: 0; padding-left: 16px; text-align: left; font-weight: 600; background: var(--plein); }
+#tableau tbody tr { cursor: pointer; }
+#tableau .passage td:first-child { color: var(--accent); }
+#tableau .pris td { background: color-mix(in srgb, var(--accent) 14%, var(--plein)); }
+@media (hover: hover) { #tableau tbody tr:hover td { background: color-mix(in srgb, var(--texte) 6%, var(--plein)); } }
+.rang { display: flex; align-items: center; justify-content: space-between; width: 100%; height: var(--h); padding: 0 6px 0 10px; border: 0; border-radius: 10px; background: var(--creux); margin-bottom: 4px; text-align: left; cursor: pointer; }
+.rang svg { width: 20px; height: 20px; rotate: -90deg; }
+.tel { display: none; }
 #invite { position: fixed; z-index: 2; left: 50%; bottom: calc(var(--bas, 0px) + 24px + env(safe-area-inset-bottom, 0px)); transform: translateX(-50%); max-width: calc(100% - 24px); padding: 10px 16px; font-weight: 600; text-align: center; }
 #source { position: fixed; left: 16px; bottom: calc(var(--bas, 0px) + 14px); font-size: 11px; color: #FFF; text-shadow: 0 0 3px #000; pointer-events: none; }
 
@@ -145,10 +162,10 @@ i.deblai { background: var(--deblai); } i.remblai { background: var(--remblai); 
   #profil header { flex-wrap: wrap; gap: 4px 8px; padding: 8px 8px 4px 14px; }
   #bilan { flex: 1 0 100%; display: grid; grid-template-columns: 1fr 1fr; margin: 0; }
   #bilan div { justify-content: space-between; padding-right: 8px; }
-  #vue-profil { display: inline-flex; }
+  .tel { display: inline; } .pc { display: none; }
   #b-alertes { margin-left: auto; } #b-alertes[hidden] ~ #vue-profil { margin-right: auto; } #b-alertes { order: 1; } #b-profil { order: 2; }
-  #profil-corps { grid-template-columns: minmax(0, 1fr); height: 148px; }
-  #profil-corps canvas:not(.vu) { display: none; }
+  #profil-corps { grid-template-columns: minmax(0, 1fr); height: 164px; }
+  #profil-corps:not(.en-tableau) > :is(#long, #c-travers):not(.vu) { display: none; }
 }
 @media (max-height: 560px) { #profil-corps { height: 120px; } }
 @media (prefers-reduced-motion: reduce) { *, *::before { transition: none !important; } }
