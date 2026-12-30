@@ -96,7 +96,7 @@ function dessinerAxe() {
     ctx.beginPath(); chemin(plan.axe.map(ecranLocal)); ctx.strokeStyle = "#FFF"; ctx.lineWidth = complet() ? 1.6 : 4; ctx.setLineDash(complet() ? [14, 5, 3, 5] : []); ctx.stroke(); ctx.setLineDash([]);
   }
   if (choix && choix.type === "cote" && complet()) {
-    const R = plan.pentes.filter((p) => p.cote === choix.i), a = R[0].s0, b = R.at(-1).s1, L = [surAxe(a).p, ...plan.stations.filter((s) => s.s > a && s.s < b).map((s) => s.q[3]), surAxe(b).p];
+    const R = plan.pentes.filter((p) => p.cote === choix.i), a = R.length ? R[0].s0 : 0, b = R.length ? R.at(-1).s1 : 0, L = [surAxe(a).p, ...plan.stations.filter((s) => s.s > a && s.s < b).map((s) => s.q[3]), surAxe(b).p];
     ctx.beginPath(); chemin(L.map(ecranLocal)); ctx.strokeStyle = TEINTES.accent; ctx.lineWidth = 4; ctx.stroke();
   }
   etiquettes = [];
@@ -115,9 +115,9 @@ function dessinerAxe() {
   }
   P.forEach((s, i) => {
     const r = plan && plan.raccords[i], pris = choix && choix.type === "sommet" && choix.i === i;
-    if (r && r.r > 0 && !trace && poigneeVisible(i)) {
-      const a = poigneeRayon(i); ctx.beginPath(); ctx.rect(a[0] - 4.5, a[1] - 4.5, 9, 9); ctx.fillStyle = "#FFF"; ctx.fill(); ctx.strokeStyle = r.court ? TEINTES.alerte : "#171C1A"; ctx.lineWidth = 2; ctx.stroke();
-      { const v = [s[0] - a[0], s[1] - a[1]], l = Math.hypot(...v) || 1; ecrire(`R ${nb(r.r)}`, [s[0] + v[0] / l * 22, s[1] + v[1] / l * 20], r.court ? TEINTES.alerte : "#171C1A"); }
+    if (r && !trace && poigneeVisible(i)) {
+      const a = poigneeRayon(i); ctx.beginPath(); ctx.rect(a[0] - 4.5, a[1] - 4.5, 9, 9); ctx.fillStyle = "#FFF"; ctx.fill(); ctx.strokeStyle = "#171C1A"; ctx.lineWidth = 2; ctx.stroke();
+      { const v = [s[0] - a[0], s[1] - a[1]], l = Math.hypot(...v) || 1; ecrire(`R ${nb(r.r)}`, [s[0] + v[0] / l * 22, s[1] + v[1] / l * 20], "#171C1A"); }
     }
     ctx.beginPath(); ctx.arc(s[0], s[1], 7, 0, 2 * Math.PI); ctx.fillStyle = pris ? TEINTES.accent : "#FFF"; ctx.fill(); ctx.strokeStyle = pris ? "#FFF" : "#171C1A"; ctx.lineWidth = 2; ctx.stroke();
   });
@@ -129,10 +129,14 @@ function ecrire(t, [x, y], couleur) {
 function bissectrice(i) {
   const [a, s, b] = [-1, 0, 1].map((d) => versEcran([etat.sommets[i + d].x, etat.sommets[i + d].y])), u = [a, b].map((p) => { const l = dist(p, s) || 1; return [(p[0] - s[0]) / l, (p[1] - s[1]) / l]; });
   const m = [u[0][0] + u[1][0], u[0][1] + u[1][1]], l = Math.hypot(...m) || 1, phi = Math.PI - Math.acos(Math.max(-1, Math.min(1, u[0][0] * u[1][0] + u[0][1] * u[1][1])));
-  const f = (plan.raccords[i].lacet ? 1 : 1 / Math.cos(phi / 2) - 1) / (parPixel() * repere.k); // pixels par mètre de rayon
+  const e = 1 / (parPixel() * repere.k), f = (1 / Math.cos(phi / 2) - 1) * e, r = plan.raccords[i]; // pixels par mètre de rayon
+  if (r.centre) { // lacet : du fond de la boucle à son centre
+    const c = ecranLocal(r.centre), q = complet() ? ecranLocal(surAxe(r.s).p) : s, d = dist(c, q) || 1;
+    return { s: q, m: [(c[0] - q[0]) / d, (c[1] - q[1]) / d], f: e, d: Math.max(26, r.r * e), visible: r.r * e > 12 };
+  }
   return { s, m: [m[0] / l, m[1] / l], f, d: Math.max(26, plan.raccords[i].r * f), visible: Math.min(dist(a, s), dist(b, s)) > 60 };
 }
-const poigneeVisible = (i) => i < etat.sommets.length - 1 && bissectrice(i).visible;
+const poigneeVisible = (i) => i > 0 && i < etat.sommets.length - 1 && plan.raccords[i].r > 0 && plan.raccords[i].meneur === i && bissectrice(i).visible;
 function poigneeRayon(i) { const { s, m, d } = bissectrice(i); return [s[0] + m[0] * d, s[1] + m[1] * d]; }
 // Pente posée sur l'axe, avec une flèche vers l'aval. Bleue si elle est imposée.
 function etiquetterPente(p) {

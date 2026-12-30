@@ -11,7 +11,7 @@
 **Principes.**
 - Fond IGN : photo, plan ou ombrage LiDAR HD, cadastre, altitudes LiDAR HD ou, à défaut, RGE ALTI.
 - L'axe est un polygone : chaque sommet porte un rayon, une clothoïde et une altitude, chaque alignement une pente. Ce qui n'est pas saisi est calculé.
-- Aucun rayon sous le minimum du type de voie : un angle fermé devient un lacet, un sommet tiré s'arrête à la limite. Les courbes sont élargies côté intérieur.
+- Aucun rayon sous le minimum du type de voie : un angle fermé ou deux points rapprochés deviennent un lacet, et tout point est accepté. Les courbes sont élargies côté intérieur.
 - La ligne rouge suit le terrain sous la pente maximale, puis se cale en hauteur jusqu'à l'équilibre des terres. Les pentes et altitudes imposées sont tenues.
 - Profils en long et en travers, volumes, points à revoir (rayons, pentes, talus sans entrée en terre).
 - Vue 3D : terrain relevé, déblais, remblais et chaussée, bâtiments de la BD TOPO, en rouge ceux que le projet touche.
@@ -32,7 +32,7 @@ Outil d'esquisse : les volumes dépendent du relief de l'IGN et ne remplacent ni
 **Principles.**
 - IGN basemap (France): aerial photo, plan or LiDAR HD hillshade, cadastre, elevations from LiDAR HD or, failing that, RGE ALTI.
 - The axis is a polygon: each vertex carries a radius, a clothoid and an elevation, each side a gradient. Anything left blank is computed.
-- No radius below the minimum for the road type: a sharp angle becomes a hairpin loop, a dragged vertex stops at the limit. Curves are widened on the inside.
+- No radius below the minimum for the road type: a sharp angle or two close points become a hairpin loop, and any point is accepted. Curves are widened on the inside.
 - The vertical profile follows the terrain within the maximum gradient, then shifts in height until earthworks balance. Imposed gradients and elevations are kept.
 - Long and cross sections, volumes, points to review (radii, gradients, slopes that never meet the ground).
 - 3D view: surveyed terrain, cut, fill and roadway, BD TOPO buildings, in red those the project hits.

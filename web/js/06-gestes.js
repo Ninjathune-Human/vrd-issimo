@@ -7,7 +7,7 @@ function viser(p, large) {
   const k = large ? 1.7 : 1, P = etat.sommets.map((s) => versEcran([s.x, s.y]));
   const i = P.findIndex((s) => dist(s, p) < 12 * k); if (i >= 0) return { type: "sommet", i };
   if (!plan || trace) return null;
-  const r = plan.raccords.findIndex((q, j) => q.r > 0 && poigneeVisible(j) && dist(poigneeRayon(j), p) < 10 * k); if (r >= 0) return { type: "rayon", i: r };
+  const r = plan.raccords.findIndex((q, j) => poigneeVisible(j) && dist(poigneeRayon(j), p) < 10 * k); if (r >= 0) return { type: "rayon", i: r };
   const e = etiquettes.find((q) => Math.abs(q.x - p[0]) < q.l / 2 + 2 && Math.abs(q.y - p[1]) < 12 * k); if (e) return { type: "pente", i: e.cote };
   const c = P.findIndex((s, j) => j > 0 && surSegment(p, P[j - 1], s) < 7 * k); if (c > 0) return { type: "cote", i: c - 1 };
   if (complet()) {
@@ -43,7 +43,7 @@ toile.addEventListener("pointermove", (e) => {
     // Tirer l'axe entre deux sommets en ajoute un.
     if (c && c.type === "cote") { etat.sommets.splice(c.i + 1, 0, {}); if (etat.sommets[c.i].p !== undefined) delete etat.sommets[c.i].p; c.type = "sommet"; c.i++; choix = null; }
   }
-  if (c && c.type === "sommet") { const [x, y] = deEcran(p); const s = etat.sommets[c.i]; if (s.x === undefined) Object.assign(s, { x, y }); geste.vers = { s, x, y }; recalculer(); }
+  if (c && c.type === "sommet") { const [x, y] = deEcran(p); Object.assign(etat.sommets[c.i], { x, y }); recalculer(); }
   else if (c && c.type === "rayon") {
     const { s, m, f } = bissectrice(c.i), d = (q) => (q[0] - s[0]) * m[0] + (q[1] - s[1]) * m[1];
     if (geste.r0 === undefined) geste.r0 = plan.raccords[c.i].r;
@@ -58,18 +58,17 @@ function relacher(e) {
   geste = null; if (!g || e.type === "pointercancel") return;
   const c = g.cible;
   if (g.bouge) { if (c && c.type !== "pente") { if (c.type === "rayon") calculer(); valider(); if (choix && c.type === "sommet") choisir({ type: "sommet", i: c.i }); } else enregistrer(); return; }
-  if (trace) { poser(g.p0, c); return; }
+  if (trace) { poser(g.p0); return; }
   choisir(c ? { type: c.type === "pente" || c.type === "cote" ? "cote" : "sommet", i: c.i } : null);
 }
 toile.addEventListener("pointerup", relacher); toile.addEventListener("pointercancel", relacher);
 // Sans cela, un panneau ouvert par le toucher recevrait aussi le clic qui le suit.
 toile.addEventListener("touchend", (e) => e.preventDefault(), { passive: false });
 // En tracé : un sommet par toucher ; retoucher le dernier termine.
-function poser(p, cible) {
-  if (cible) { if (cible.i === etat.sommets.length - 1 && cible.i > 0) tracer(false); return; }
+function poser(p) {
+  const d = etat.sommets.at(-1); if (d && dist(versEcran([d.x, d.y]), p) < 14) { if (etat.sommets.length > 1) tracer(false); return; }
   if (vue.z < Z_RELIEF) { zoomer(p, Math.min(vue.z + 2, 16.5)); return; }
   const [x, y] = deEcran(p); survol = null; etat.sommets.push({ x, y }); calculer();
-  if (tropCourt()) { etat.sommets.pop(); const m = `Trop près : le rayon minimal de ${nb(plan.r_min)} m ne passe pas`; calculer(); signaler(m); return; }
   valider();
 }
 function survoler(p) {

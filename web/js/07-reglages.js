@@ -31,7 +31,7 @@ function majReglages() {
   const corps = $("#rg-corps"), R = etat.reglages, titre = (t) => creer("h3", { textContent: t }), simple = (cle, o) => ligneNombre({ ...o, valeur: R[cle], change: (v) => { R[cle] = v; } });
   corps.textContent = "";
   if (choix && choix.type === "sommet") {
-    const s = etat.sommets[choix.i], r = plan && plan.raccords[choix.i], n = plan && plan.noeuds.find((q) => q.sommet === choix.i), bout = choix.i === 0 || choix.i === etat.sommets.length - 1;
+    const s = etat.sommets[choix.i], r = plan && plan.raccords[choix.i], n = plan && plan.noeuds.find((q) => q.sommet === (r ? r.meneur : choix.i)), bout = choix.i === 0 || choix.i === etat.sommets.length - 1;
     const poser = (c) => (v) => { if (v === undefined) delete s[c]; else s[c] = v; };
     $("#rg-titre").textContent = `Sommet ${choix.i + 1}`;
     if (!bout) corps.append(
@@ -56,7 +56,8 @@ function majReglages() {
         ligneListe({ nom: "Vitesse", options: [30, 40, 50, 60].map((v) => [v, `${v} km/h`]), valeur: R.vitesse, aide: "Donne les rayons du profil en long", change: (v) => { R.vitesse = +v; } }),
         ligneListe({ nom: "Hiver", options: [["non", "Sans neige"], ["oui", "Neige ou verglas"]], valeur: R.neige ? "oui" : "non", aide: "Pente maximale de 10 %, ou 8 % avec neige ou verglas", change: (v) => { R.neige = v === "oui"; } }),
         ligneListe({ nom: "Lacets", options: [["partage", "Partagés"], ["semi", "Semi-remorque"], ["autocar", "Autocar"]], valeur: R.lacets, aide: "Partagés : un poids lourd prend les 8 m de chaussée. Sinon, le véhicule choisi reste dans sa voie", change: (v) => { R.lacets = v; } })]),
-      ligneNombre({ nom: "Pente maximale", unite: "%", valeur: R.pente_max, auto: plan ? plan.pente_max : null, facteur: 100, min: 1, max: 30, aide: "Dans un lacet, elle se mesure au bord intérieur", change: (v) => { R.pente_max = v; } }),
+      ligneNombre({ nom: "Pente maximale", unite: "%", valeur: R.pente_max, auto: plan ? plan.pente_max : null, facteur: 100, min: 1, max: 30, change: (v) => { R.pente_max = v; } }),
+      ...(plan && plan.pente_lacet ? [ligneNombre({ nom: "Pente en lacet", unite: "%", valeur: R.pente_lacet, auto: plan.pente_lacet, facteur: 100, decimales: 1, min: 1, max: 30, aide: "À l'axe. Par défaut, la pente maximale est tenue au bord intérieur", change: (v) => { R.pente_lacet = v; } })] : []),
       ligneNombre({ nom: "Rayon minimal", unite: "m", valeur: R.r_min, auto: plan ? plan.r_min : null, decimales: 1, min: 5, max: 1000, aide: "À l'axe", change: (v) => { R.r_min = v; } }),
       ligneListe({ nom: "Extrémités", options: [["oui", "Au terrain"], ["non", "Libres"]], valeur: R.extremites ? "oui" : "non", aide: "Au terrain : l'axe part et arrive au niveau du sol", change: (v) => { R.extremites = v === "oui"; } }),
       titre("Profil en travers"),
@@ -96,9 +97,9 @@ function cadrer() {
   vue.z = Math.log2(2 * DEMI / 256 / r); vue.x = (x0 + x1) / 2 + (d - g) / 2 * r; vue.y = (y0 + y1) / 2 - (b - h) / 2 * r; vueChangee();
 }
 // Une seule consigne à la fois, tant qu'elle est utile.
-let refus = "", finRefus = 0;
-function signaler(t) { refus = t; clearTimeout(finRefus); finRefus = setTimeout(() => { refus = ""; inviter(); }, 3500); inviter(); }
+let message = "", finMessage = 0;
+function signaler(t) { message = t; clearTimeout(finMessage); finMessage = setTimeout(() => { message = ""; inviter(); }, 3500); inviter(); }
 function inviter() {
-  const n = etat.sommets.length, t = refus || etatRelief || (trace ? (vue.z < Z_RELIEF ? "Zoomez pour tracer" : !n ? "Touchez la carte pour poser le début de l'axe" : n === 1 ? "Posez le sommet suivant" : "") : n ? "" : vue.z < Z_RELIEF ? "Cherchez un lieu" : "Tracez l'axe de la voie");
+  const n = etat.sommets.length, t = message || etatRelief || (trace ? (vue.z < Z_RELIEF ? "Zoomez pour tracer" : !n ? "Touchez la carte pour poser le début de l'axe" : n === 1 ? "Posez le sommet suivant" : "") : n ? "" : vue.z < Z_RELIEF ? "Cherchez un lieu" : "Tracez l'axe de la voie");
   $("#invite").hidden = !t; $("#invite").textContent = t;
 }

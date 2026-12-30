@@ -7,7 +7,7 @@ fn relief(f: impl Fn(f64, f64) -> f64) -> Relief {
     Relief { o: [-100.0, -200.0], pas: [1.0, 1.0], nx, z }
 }
 fn reglages() -> Reglages {
-    Reglages { voie: TypeVoie::Desserte, chaussee: 6.0, accotement: 1.0, devers: 0.025, talus_deblai: 1.0, talus_remblai: 2.0 / 3.0, structure: 0.4, decapage: 0.2, reemploi: 1.0, extremites: true, r_min: None, pente_max: None, neige: false, vitesse: 40.0, lacets: Lacets::Partage }
+    Reglages { voie: TypeVoie::Desserte, chaussee: 6.0, accotement: 1.0, devers: 0.025, talus_deblai: 1.0, talus_remblai: 2.0 / 3.0, structure: 0.4, decapage: 0.2, reemploi: 1.0, extremites: true, r_min: None, pente_max: None, pente_lacet: None, neige: false, vitesse: 40.0, lacets: Lacets::Partage }
 }
 fn sommet(x: f64, y: f64) -> SommetProjet { SommetProjet { x, y, ..Default::default() } }
 fn demande(sommets: Vec<SommetProjet>) -> Demande { Demande { sommets, reglages: reglages(), equidistance: 1.0, maitresse: 5.0 } }
@@ -133,7 +133,7 @@ fn lacet_au_rayon_minimal_et_elargi() {
     let sommets = vec![sommet(120.0 * c, 120.0 * s), sommet(0.0, 0.0), sommet(120.0 * c, -120.0 * s)];
     let p = plan(&demande(sommets), &relief(|x, _| 100.0 + 0.03 * x));
     let q = &p.raccords[1];
-    assert!(q.lacet && !q.court && q.r == p.r_min && p.r_min == 16.0, "{q:?}");
+    assert!(q.lacet && q.r == p.r_min && p.r_min == 16.0, "{q:?}");
     // La boucle passe par le sommet saisi.
     assert!(p.axe.iter().map(|a| a[0].hypot(a[1])).fold(f64::MAX, f64::min) < 1.0);
     // Aucun rayon sous le minimum, contre-courbes comprises, et un axe sans cassure.
@@ -166,13 +166,57 @@ fn le_voisin_cede_avant_le_minimum() {
     let mut s = vec![sommet(0.0, 0.0), sommet(100.0, 0.0), sommet(100.0, 40.0), sommet(200.0, 40.0)];
     s[1].r = Some(300.0);
     let p = plan(&demande(s), &relief(versant));
-    assert!(p.raccords[1..3].iter().all(|r| r.r >= 16.0 && !r.court), "{:?}", p.raccords);
+    assert!(p.raccords[1..3].iter().all(|r| r.r >= 16.0), "{:?}", p.raccords);
+}
+
+/// Plus petit rayon de l'axe, mesuré sur ses points.
+fn plus_petit_rayon(p: &Plan) -> f64 {
+    let v = |a: [f64; 2], b: [f64; 2]| [b[0] - a[0], b[1] - a[1]];
+    // Points arrondis au centimètre : ceux qui se touchent presque ne disent rien de la courbe.
+    p.axe.windows(3).filter(|w| w.windows(2).all(|c| (c[1][0] - c[0][0]).hypot(c[1][1] - c[0][1]) > 1.0)).map(|w| {
+        let (a, b) = (v(w[0], w[1]), v(w[1], w[2]));
+        (a[0].hypot(a[1]) + b[0].hypot(b[1])) / 2.0 / (a[0] * b[1] - a[1] * b[0]).atan2(a[0] * b[0] + a[1] * b[1]).abs().max(1e-9)
+    }).fold(f64::MAX, f64::min)
 }
 
 #[test]
-fn sans_place_le_sommet_est_signale() {
-    let p = plan(&demande(vec![sommet(0.0, 0.0), sommet(10.0, 0.0), sommet(10.0, 10.0)]), &relief(versant));
-    assert!(p.raccords[1].court && p.alertes.iter().any(|a| a.texte.contains("minimum 16 m")), "{:?}", p.alertes);
+fn tout_trace_passe_au_rayon_minimal() {
+    // Zigzags de toutes tailles, bout dessiné avec un, deux ou trois points, puis points au hasard.
+    let r = relief(versant);
+    let mut traces: Vec<Vec<SommetProjet>> = Vec::new();
+    for l in [20.0, 50.0, 90.0] {
+        for e in [4.0, 10.0, 18.0, 30.0] {
+            for n in [1, 2, 3] {
+                let mut s = vec![sommet(100.0 - l / 2.0, 60.0)];
+                for k in 0..4 {
+                    let (x, sens) = (100.0 + if k % 2 == 0 { l / 2.0 } else { -l / 2.0 }, if k % 2 == 0 { 1.0 } else { -1.0 });
+                    for j in 0..n { s.push(sommet(x + if j == 1 && n == 3 { sens * 5.0 } else { 0.0 }, 60.0 - e * (k as f64 + j as f64 / n as f64))); }
+                }
+                traces.push(s);
+            }
+        }
+    }
+    let mut graine = 7u64;
+    let mut hasard = || { graine = graine.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407); (graine >> 33) as f64 / (1u64 << 31) as f64 };
+    for k in 0..400 { traces.push((0..3 + k % 6).map(|_| sommet(40.0 + 200.0 * hasard(), -60.0 + 120.0 * hasard())).collect()); }
+    for (i, s) in traces.into_iter().enumerate() {
+        for voie in [TypeVoie::Montagne, TypeVoie::Desserte] {
+            let mut d = demande(s.clone());
+            d.reglages.voie = voie;
+            let p = etudier(&d, &r).unwrap_or_else(|| panic!("tracé {i} refusé : {s:?}")).0;
+            assert!(plus_petit_rayon(&p) > 0.8 * p.r_min, "tracé {i} : {} < {}, {:?}", plus_petit_rayon(&p), p.r_min, p.raccords);
+        }
+    }
+}
+
+#[test]
+fn lacet_ferme_par_deux_points() {
+    // Deux branches parallèles à 15 m, moins que le diamètre de 32 m : une seule boucle, sans refus.
+    let p = plan(&demande(vec![sommet(0.0, 0.0), sommet(120.0, 0.0), sommet(120.0, 15.0), sommet(0.0, 15.0)]), &relief(versant));
+    assert!(p.raccords[1].lacet && p.raccords[1].meneur == p.raccords[2].meneur && p.raccords[1].r == 16.0, "{:?}", p.raccords);
+    // Les branches restent celles du dessin, et la boucle va jusqu'au bout tracé.
+    assert!(p.axe[3][1].abs() < 0.02 && (p.axe[p.axe.len() - 3][1] - 15.0).abs() < 0.02);
+    assert!((p.axe.iter().map(|a| a[0]).fold(0.0, f64::max) - 120.0).abs() < 0.2);
 }
 
 /// Deux branches de 160 m à 20°, sur un versant de 25 %.
