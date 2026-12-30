@@ -257,9 +257,6 @@ pub struct Travers { pub s: f64, pub z: f64, pub tn: Vec<P2>, pub projet: Vec<P2
 #[derive(Clone)]
 struct Virement { membres: Vec<usize>, a: P2, b: P2 }
 
-/// Tracé d'un virage à un rayon donné. `avant`, `apres` : longueurs prises sur les alignements, depuis `a` et `b`.
-struct Trace { r: f64, lc: f64, avant: f64, apres: f64, sommets: Vec<Sommet>, rang: usize, lacet: Option<P2>, demi: f64, serre: bool }
-
 fn moins(a: P2, b: P2) -> P2 { [a[0] - b[0], a[1] - b[1]] }
 fn scal(a: P2, b: P2) -> f64 { a[0] * b[0] + a[1] * b[1] }
 fn norme2(a: P2) -> f64 { a[0].hypot(a[1]) }
@@ -269,29 +266,40 @@ fn vers(a: P2, u: P2, l: f64) -> P2 { [a[0] + u[0] * l, a[1] + u[1] * l] }
 /// Angle signé de `a` à `b`, positif vers la gauche.
 fn virer(a: P2, b: P2) -> f64 { (a[0] * b[1] - a[1] * b[0]).atan2(scal(a, b)) }
 
-/// Virage entre l'alignement qui vient de `de` et celui qui va vers `a`, au rayon `r` au moins.
-fn tracer(v: &Virement, p: &[SommetProjet], de: P2, a: P2, r: f64, g: &Reglages) -> Trace {
-    let (t1, t2) = (unite(moins(v.a, de)), unite(moins(a, v.b)));
+/// Boucle d'un lacet : centre, sens (1 à gauche, -1 à droite) et rayon.
+#[derive(Clone, Copy)]
+struct Boucle { c: P2, sens: f64, r: f64 }
+
+/// Alignement entre deux virages : de `a` à `b`, dans la direction `t`, sur la longueur `l` (négative : impossible).
+#[derive(Clone, Copy)]
+struct Alignement { a: P2, b: P2, t: P2, l: f64 }
+
+/// Droite tangente à deux cercles parcourus chacun dans son sens ; un point est un cercle de rayon nul.
+fn tangente_commune((c1, q1): (P2, f64), (c2, q2): (P2, f64)) -> Alignement {
+    let (d, q) = (moins(c2, c1), q2 - q1);
+    let l2 = scal(d, d) - q * q;
+    if l2 <= 0.0 { return Alignement { a: c1, b: c2, t: unite(d), l: -1.0 }; }
+    let l = l2.sqrt();
+    let t = tourner(unite(d), -q.atan2(l));
+    let gauche = [-t[1], t[0]];
+    Alignement { a: vers(c1, gauche, -q1), b: vers(c2, gauche, -q2), t, l }
+}
+
+/// Virage au dessin : angle signé, et distance du premier sommet au croisement des deux alignements.
+fn dessin(v: &Virement, t1: P2, t2: P2) -> (f64, f64) {
     let corde = moins(v.b, v.a);
-    let phi = if norme2(corde) > 1e-6 { virer(t1, corde) + virer(corde, t2) } else { virer(t1, t2) };
+    if norme2(corde) < 1e-6 { return (virer(t1, t2), 0.0); }
+    (virer(t1, corde) + virer(corde, t2), (corde[0] * t2[1] - corde[1] * t2[0]) / (t1[0] * t2[1] - t1[1] * t2[0]))
+}
+
+/// Lacet, si un simple raccordement couperait trop loin des sommets. La boucle va jusqu'au point le plus loin, à égale
+/// distance des deux branches dessinées ; si elles sont plus écartées qu'elle, elle grandit jusqu'à les toucher.
+fn boucler(v: &Virement, p: &[SommetProjet], de: P2, a: P2, r: f64) -> Option<Boucle> {
+    let (t1, t2) = (unite(moins(v.a, de)), unite(moins(a, v.b)));
+    let (phi, l) = dessin(v, t1, t2);
     let (sens, angle) = (if phi < 0.0 { -1.0 } else { 1.0 }, phi.abs());
-    if angle < 1e-3 {
-        let sommets = vec![Sommet { x: v.a[0], y: v.a[1], r: 0.0, lc: 0.0 }];
-        return Trace { r: 0.0, lc: 0.0, avant: 0.0, apres: 0.0, sommets, rang: 0, lacet: None, demi: 0.0, serre: false };
-    }
-    // Un seul raccordement, au croisement des deux alignements.
-    let simple = || {
-        let l = if norme2(corde) > 1e-6 { (corde[0] * t2[1] - corde[1] * t2[0]) / (t1[0] * t2[1] - t1[1] * t2[0]) } else { 0.0 };
-        let x = vers(v.a, t1, l);
-        // La partie circulaire garde au moins un cinquième du développement.
-        let lc = v.membres.iter().find_map(|i| p[*i].lc).unwrap_or_else(|| g.clothoide(r)).clamp(0.0, 0.66 * angle * r);
-        let t = tangente(r, lc, angle);
-        Trace { r, lc, avant: t - l, apres: t - scal(moins(v.b, x), t2), sommets: vec![Sommet { x: x[0], y: x[1], r, lc }], rang: 0, lacet: None, demi: angle * r / 2.0, serre: false }
-    };
-    if angle < PI / 2.0 { return simple(); }
-    // Lacet : une boucle qui va jusqu'au point le plus loin, et deux contre-courbes de même rayon si les branches sont
-    // plus serrées qu'elle.
-    let (e1, u) = ([-t1[0], -t1[1]], unite(moins(t2, t1)));
+    if angle < PI / 2.0 || angle < 2.9 && r * (angle / 2.0).tan() - l < 1.7 * r { return None; }
+    let u = unite(moins(t2, t1));
     let w = [-u[1], u[0]];
     let dehors = |t: P2| [sens * t[1], -sens * t[0]];
     let (o1, o2) = (dehors(t1), dehors(t2));
@@ -303,110 +311,121 @@ fn tracer(v: &Virement, p: &[SommetProjet], de: P2, a: P2, r: f64, g: &Reglages)
         let c = [a * u[0] + b * w[0], a * u[1] + b * w[1]];
         (c, scal(moins(v.a, c), o1))
     };
-    // Branches plus écartées que la boucle : elle grandit jusqu'à les toucher.
     let (d0, d1) = (poser(0.0).1, poser(1.0).1);
     let r = if d0 + r * (d1 - d0) > r { (d0 / (1.0 - (d1 - d0)).max(0.05)).max(r) } else { r };
-    let (c, d) = poser(r);
-    // Entre boucle et contre-courbe, un court alignement où s'inversent dévers et surlargeur.
-    let (somme, droit) = (2.0 * r, 0.35 * r);
-    let beta = (((d + r) / somme.hypot(droit)).clamp(-1.0, 1.0).acos() - droit.atan2(somme)).max(0.0);
-    let long = if beta > 1e-3 { somme * beta.sin() + droit * beta.cos() } else { 0.0 };
-    let (p1, p2) = (vers(vers(c, o1, d), e1, long), vers(vers(c, o2, d), t2, long));
-    let (total, recul) = (angle + 2.0 * beta, r * (beta / 2.0).tan());
-    let n = (total / 1.8).ceil().max(1.0);
-    let part = total / n;
-    let depart = tourner(dehors(t1), -sens * beta);
-    let mut sommets: Vec<Sommet> = (0..n as usize).map(|j| {
-        let m = vers(c, tourner(depart, sens * (j as f64 + 0.5) * part), r / (part / 2.0).cos());
-        Sommet { x: m[0], y: m[1], r, lc: 0.0 }
-    }).collect();
-    let mut rang = n as usize / 2;
-    if beta > 1e-3 {
-        let (k1, k2) = (vers(p1, t1, recul), vers(p2, t2, -recul));
-        sommets.insert(0, Sommet { x: k1[0], y: k1[1], r, lc: 0.0 });
-        sommets.push(Sommet { x: k2[0], y: k2[1], r, lc: 0.0 });
-        rang += 1;
-    }
-    let boucle = Trace {
-        r, lc: 0.0, avant: scal(moins(p1, v.a), e1), apres: scal(moins(p2, v.b), t2), sommets, rang, lacet: Some(c),
-        demi: r * total / 2.0, serre: norme2(moins(p1, p2)) < g.chaussee + 2.0 * g.accotement,
-    };
-    if angle > 2.9 { return boucle; }
-    let simple = simple();
-    if boucle.avant + boucle.apres < simple.avant + simple.apres { boucle } else { simple }
+    Some(Boucle { c: poser(r).0, sens, r })
+}
+
+/// Raccordement simple entre deux alignements : clothoïde, angle, distance au croisement, longueurs prises de part et d'autre.
+struct Simple { lc: f64, angle: f64, l: f64, avant: f64, apres: f64 }
+
+fn simple(v: &Virement, p: &[SommetProjet], t1: P2, t2: P2, r: f64, g: &Reglages) -> Simple {
+    let (phi, l) = dessin(v, t1, t2);
+    let angle = phi.abs();
+    if angle < 1e-3 { return Simple { lc: 0.0, angle: 0.0, l: 0.0, avant: 0.0, apres: 0.0 }; }
+    // La partie circulaire garde au moins un cinquième du développement.
+    let lc = v.membres.iter().find_map(|i| p[*i].lc).unwrap_or_else(|| g.clothoide(r)).clamp(0.0, 0.66 * angle * r);
+    let t = tangente(r, lc, angle);
+    Simple { lc, angle, l, avant: t - l, apres: t - scal(moins(v.b, vers(v.a, t1, l)), t2) }
 }
 
 /// Axe qui passe toujours, sans jamais descendre sous le rayon minimal : un rayon trop grand pour sa place se réduit,
 /// deux virages trop proches se fondent en un seul, et un bout trop court s'allonge jusqu'à la fin de sa courbe.
+/// Les branches d'un lacet pivotent pour arriver tangentes à la boucle, sans contre-courbe.
 fn batir_axe(p: &[SommetProjet], g: &Reglages) -> Option<(Axe, Vec<Raccord>)> {
     let n = g.norme();
-    let (debut, fin) = ([p.first()?.x, p.first()?.y], [p.last()?.x, p.last()?.y]);
+    let (mut debut, mut fin) = ([p.first()?.x, p.first()?.y], [p.last()?.x, p.last()?.y]);
     if p.len() < 2 || norme2(moins(fin, debut)) < 0.5 && p.len() == 2 { return None; }
     let mut v: Vec<Virement> = (1..p.len() - 1).map(|i| { let q = [p[i].x, p[i].y]; Virement { membres: vec![i], a: q, b: q } }).collect();
     // Points confondus avec un bout ou entre eux.
     v.retain(|q| norme2(moins(q.a, debut)) > 0.5 && norme2(moins(q.a, fin)) > 0.5);
     v.dedup_by(|b, a| norme2(moins(a.b, b.a)) < 0.5);
     let demande = |q: &Virement| q.membres.iter().filter_map(|i| p[*i].r).reduce(f64::max).map(|r| r.max(n.r_min));
-    let mut r: Vec<Option<f64>> = vec![None; v.len()]; // rayon réduit faute de place
-    let traces = 'essai: loop {
-        let bord = |k: usize| if k == 0 { debut } else { v[k - 1].b };
-        let suite = |k: usize| v.get(k + 1).map_or(fin, |q| q.a);
-        let au = |k: usize, r: f64| tracer(&v[k], p, bord(k), suite(k), r, g);
-        let voulu = |k: usize| {
-            let t = au(k, n.r_min);
-            demande(&v[k]).unwrap_or(if t.lacet.is_some() { n.r_min } else { n.r_conseil })
-        };
-        let mut rayons: Vec<f64> = (0..v.len()).map(|k| r[k].unwrap_or_else(|| voulu(k))).collect();
+    // Boucles et alignements pour des rayons donnés.
+    type Ligne = (Vec<Option<Boucle>>, Vec<Alignement>);
+    let lignes = |v: &[Virement], debut: P2, fin: P2, r: &[f64]| -> Ligne {
+        let m = v.len();
+        let b: Vec<_> = (0..m).map(|k| boucler(&v[k], p, if k == 0 { debut } else { v[k - 1].b }, v.get(k + 1).map_or(fin, |q| q.a), r[k])).collect();
+        let cercle = |k: usize, sortie: bool| b[k].map_or((if sortie { v[k].b } else { v[k].a }, 0.0), |q| (q.c, q.sens * q.r));
+        let a = (0..=m).map(|k| tangente_commune(if k == 0 { (debut, 0.0) } else { cercle(k - 1, true) }, if k == m { (fin, 0.0) } else { cercle(k, false) })).collect();
+        (b, a)
+    };
+    let (rayons, boucles, aligne) = 'essai: loop {
+        let m = v.len();
+        let depart = lignes(&v, debut, fin, &vec![n.r_min; m]).0;
+        let mut rayons: Vec<f64> = (0..m).map(|k| demande(&v[k]).unwrap_or(if depart[k].is_some() { n.r_min } else { n.r_conseil })).collect();
         for _ in 0..4 {
-            for k in 0..=v.len() {
-                let l = norme2(moins(v.get(k).map_or(fin, |q| q.a), if k == 0 { debut } else { v[k - 1].b })) * 0.9999;
-                let prise = |t: f64, rayons: &[f64]| {
-                    let q = |i: usize| au(i, n.r_min + t * (rayons[i] - n.r_min));
-                    (if k > 0 { q(k - 1).apres } else { 0.0 }) + if k < v.len() { q(k).avant } else { 0.0 }
+            for k in 0..=m {
+                // Ce qui manque à l'alignement `k` quand ses deux virages prennent la part `t` de leur rayon au-dessus du minimum.
+                let manque = |t: f64, rayons: &[f64]| {
+                    let mut r = rayons.to_vec();
+                    for i in [k.checked_sub(1), (k < m).then_some(k)].into_iter().flatten() { r[i] = n.r_min + t * (r[i] - n.r_min); }
+                    let (b, a) = lignes(&v, debut, fin, &r);
+                    // Entre une boucle et la suite, de quoi changer de dévers et de largeur.
+                    let avant = if k == 0 { 0.0 } else if b[k - 1].is_some() { 0.15 * r[k - 1] } else { simple(&v[k - 1], p, a[k - 1].t, a[k].t, r[k - 1], g).apres };
+                    let apres = if k == m { 0.0 } else if b[k].is_some() { 0.15 * r[k] } else { simple(&v[k], p, a[k].t, a[k + 1].t, r[k], g).avant };
+                    if a[k].l < 0.0 { f64::MAX } else { avant + apres - a[k].l * 0.9999 }
                 };
-                if prise(1.0, &rayons) <= l { continue; }
-                if prise(0.0, &rayons) > l {
-                    // Même au minimum, pas la place : deux virages voisins se fondent ; un bout de l'axe s'allongera.
-                    if k > 0 && k < v.len() {
+                if manque(1.0, &rayons) <= 0.0 { continue; }
+                let reste = manque(0.0, &rayons);
+                if reste > 0.0 {
+                    // Même au minimum, pas la place : deux virages voisins se fondent, un bout de l'axe s'allonge.
+                    if k > 0 && k < m {
                         let suivant = v.remove(k);
-                        let q = &mut v[k - 1];
-                        q.membres.extend(suivant.membres);
-                        q.b = suivant.b;
-                        r = vec![None; v.len()];
+                        v[k - 1].membres.extend(suivant.membres);
+                        v[k - 1].b = suivant.b;
                         fondre(&mut v, p, debut, fin);
-                        continue 'essai;
+                    } else {
+                        let plus = if reste == f64::MAX { n.r_min / 2.0 } else { reste * 1.01 + 0.05 };
+                        if k == 0 { debut = vers(debut, unite(moins(debut, v[0].a)), plus); } else { fin = vers(fin, unite(moins(fin, v[m - 1].b)), plus); }
                     }
+                    continue 'essai;
                 }
                 let (mut bas, mut haut) = (0.0, 1.0);
-                for _ in 0..14 { let m = (bas + haut) / 2.0; if prise(m, &rayons) <= l { bas = m; } else { haut = m; } }
-                for i in [k.checked_sub(1), (k < v.len()).then_some(k)].into_iter().flatten() { rayons[i] = n.r_min + bas * (rayons[i] - n.r_min); }
+                for _ in 0..12 { let t = (bas + haut) / 2.0; if manque(t, &rayons) <= 0.0 { bas = t; } else { haut = t; } }
+                for i in [k.checked_sub(1), (k < m).then_some(k)].into_iter().flatten() { rayons[i] = n.r_min + bas * (rayons[i] - n.r_min); }
             }
         }
-        break (0..v.len()).map(|k| au(k, rayons[k])).collect::<Vec<_>>();
+        let (b, a) = lignes(&v, debut, fin, &rayons);
+        break (rayons, b, a);
     };
-    // Bouts, prolongés dans leur alignement si la courbe n'y tient pas.
-    let bout = |de: P2, vers_: P2, prise: f64| { let l = norme2(moins(vers_, de)); if l < prise + 0.01 { vers(de, unite(moins(vers_, de)), prise + 0.01) } else { vers_ } };
-    let (d, f) = match (v.first().zip(traces.first()), v.last().zip(traces.last())) {
-        (Some((a, ta)), Some((b, tb))) => (bout(a.a, debut, ta.avant), bout(b.b, fin, tb.apres)),
-        _ => (debut, fin),
-    };
-    let mut polygone = vec![Sommet { x: d[0], y: d[1], r: 0.0, lc: 0.0 }];
-    let mut rangs = Vec::new();
-    for t in &traces { rangs.push(polygone.len() + t.rang); polygone.extend(&t.sommets); }
-    polygone.push(Sommet { x: f[0], y: f[1], r: 0.0, lc: 0.0 });
-    let axe = Axe::depuis_polygone(&polygone).ok()?;
+    let droit = |q: P2| Sommet { x: q[0], y: q[1], r: 0.0, lc: 0.0 };
+    let mut polygone = vec![droit(debut)];
     let nul = |s: f64, meneur: usize| Raccord { s, r: 0.0, lc: 0.0, sl: 0.0, lacet: false, centre: None, demi: 0.0, serre: false, reduit: false, meneur };
-    let mut raccords: Vec<Raccord> = (0..p.len()).map(|i| if i + 1 == p.len() { nul(axe.longueur(), i) } else { nul(0.0, 0) }).collect();
-    for (q, (t, rang)) in v.iter().zip(traces.iter().zip(&rangs)) {
-        let meneur = q.membres[q.membres.len() / 2];
-        for i in &q.membres {
-            raccords[*i] = Raccord {
-                s: axe.milieux()[*rang], r: t.r, lc: t.lc, lacet: t.lacet.is_some(), centre: t.lacet, demi: if t.lacet.is_some() { t.demi } else { 0.0 }, serre: t.serre,
-                sl: if t.r > 0.0 { q.membres.iter().find_map(|i| p[*i].sl).unwrap_or_else(|| g.surlargeur(t.r)).max(0.0) } else { 0.0 },
-                reduit: demande(q).is_some_and(|d| t.r < 0.995 * d), meneur,
-            };
+    let mut raccords: Vec<Raccord> = (0..p.len()).map(|_| nul(0.0, 0)).collect();
+    let mut rangs = Vec::new();
+    for (k, q) in v.iter().enumerate() {
+        let (e, s) = (aligne[k], aligne[k + 1]);
+        let mut raccord = nul(0.0, q.membres[q.membres.len() / 2]);
+        if let Some(b) = boucles[k] {
+            let total = (b.sens * virer(e.t, s.t)).rem_euclid(2.0 * PI);
+            let tours = (total / 1.8).ceil().max(1.0);
+            let part = total / tours;
+            rangs.push(polygone.len() + tours as usize / 2);
+            for j in 0..tours as usize {
+                let m = vers(b.c, tourner(unite(moins(e.b, b.c)), b.sens * (j as f64 + 0.5) * part), b.r / (part / 2.0).cos());
+                polygone.push(Sommet { x: m[0], y: m[1], r: b.r, lc: 0.0 });
+            }
+            // Écart des branches là où finit la plus courte.
+            let l = e.l.min(s.l);
+            let ecart = norme2(moins(vers(e.b, e.t, -l), vers(s.a, s.t, l))).min(2.0 * b.r);
+            raccord = Raccord { r: b.r, lacet: true, centre: Some(b.c), demi: b.r * total / 2.0, serre: ecart < g.chaussee + 2.0 * g.accotement, ..raccord };
+        } else {
+            let t = simple(q, p, e.t, s.t, rayons[k], g);
+            let r = if t.angle > 0.0 { rayons[k] } else { 0.0 };
+            let x = vers(q.a, e.t, t.l);
+            rangs.push(polygone.len());
+            polygone.push(Sommet { x: x[0], y: x[1], r, lc: t.lc });
+            raccord = Raccord { r, lc: t.lc, ..raccord };
         }
+        raccord.sl = if raccord.r > 0.0 { q.membres.iter().find_map(|i| p[*i].sl).unwrap_or_else(|| g.surlargeur(raccord.r)).max(0.0) } else { 0.0 };
+        raccord.reduit = demande(q).is_some_and(|d| raccord.r > 0.0 && raccord.r < 0.995 * d);
+        for i in &q.membres { raccords[*i] = raccord.clone(); }
     }
+    polygone.push(droit(fin));
+    let axe = Axe::depuis_polygone(&polygone).ok()?;
+    for (q, rang) in v.iter().zip(rangs) { for i in &q.membres { raccords[*i].s = axe.milieux()[rang]; } }
+    raccords[p.len() - 1] = nul(axe.longueur(), p.len() - 1);
     Some((axe, raccords))
 }
 

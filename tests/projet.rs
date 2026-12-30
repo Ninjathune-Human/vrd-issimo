@@ -214,8 +214,13 @@ fn lacet_ferme_par_deux_points() {
     // Deux branches parallèles à 15 m, moins que le diamètre de 32 m : une seule boucle, sans refus.
     let p = plan(&demande(vec![sommet(0.0, 0.0), sommet(120.0, 0.0), sommet(120.0, 15.0), sommet(0.0, 15.0)]), &relief(versant));
     assert!(p.raccords[1].lacet && p.raccords[1].meneur == p.raccords[2].meneur && p.raccords[1].r == 16.0, "{:?}", p.raccords);
-    // Les branches restent celles du dessin, et la boucle va jusqu'au bout tracé.
-    assert!(p.axe[3][1].abs() < 0.02 && (p.axe[p.axe.len() - 3][1] - 15.0).abs() < 0.02);
+    // La boucle va jusqu'au bout tracé, et la voie tourne toujours du même côté : aucune contre-courbe.
+    for w in p.axe.windows(3) {
+        let v = |a: [f64; 2], b: [f64; 2]| [b[0] - a[0], b[1] - a[1]];
+        let (a, b) = (v(w[0], w[1]), v(w[1], w[2]));
+        let l = a[0].hypot(a[1]) * b[0].hypot(b[1]);
+        assert!((a[0] * b[1] - a[1] * b[0]) / l > -0.02, "contre-courbe en {:?}", w[1]);
+    }
     assert!((p.axe.iter().map(|a| a[0]).fold(0.0, f64::max) - 120.0).abs() < 0.2);
 }
 
