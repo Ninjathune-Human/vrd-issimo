@@ -26,6 +26,7 @@ const bouton = (t, f) => creer("button", { className: "petit", type: "button", t
 const TALUS = [[0.5, "2/1"], [2 / 3, "3/2"], [1, "1/1"], [1.5, "2/3"], [2, "1/2"], [5, "1/5"], [10, "1/10"]];
 const proche = (v) => TALUS.reduce((m, t) => (Math.abs(t[0] - v) < Math.abs(m - v) ? t[0] : m), 1);
 
+const fonction = () => (FONCTIONS.find((f) => f[2] === etat.reglages.chaussee && f[3] === etat.reglages.accotement) || [""])[0];
 function majReglages() {
   const corps = $("#rg-corps"), R = etat.reglages, titre = (t) => creer("h3", { textContent: t }), simple = (cle, o) => ligneNombre({ ...o, valeur: R[cle], change: (v) => { R[cle] = v; } });
   corps.textContent = "";
@@ -49,7 +50,14 @@ function majReglages() {
   } else {
     $("#rg-titre").textContent = "Projet";
     corps.append(
-      ligneListe({ nom: "Type de voie", options: Object.entries(VOIES).map(([k, v]) => [k, v.nom]), valeur: R.voie, aide: "R1 et R2 : ARP 2022. Desserte : valeurs usuelles, à vérifier avec le règlement local", change: (v) => { R.voie = v; R.chaussee = VOIES[v].chaussee; R.accotement = VOIES[v].accotement; } }),
+      ligneListe({ nom: "Type de voie", options: Object.entries(VOIES).map(([k, v]) => [k, v.nom]), valeur: R.voie, aide: "Relief difficile, R1 et R2 : ARP 2022. Desserte : valeurs usuelles, à vérifier avec le règlement local", change: (v) => { R.voie = v; R.chaussee = VOIES[v].chaussee; R.accotement = VOIES[v].accotement; } }),
+      ...(R.voie !== "montagne" ? [] : [
+        ligneListe({ nom: "Fonctions", options: [...FONCTIONS.map((f) => [f[0], f[1]]), ...(fonction() ? [] : [["", "Sur mesure"]])], valeur: fonction(), aide: "Largeurs d'une route neuve. Faible trafic : moins de 2 000 véhicules et 100 poids lourds par jour", change: (v) => { const f = FONCTIONS.find((q) => q[0] === v); if (f) [, , R.chaussee, R.accotement] = f; } }),
+        ligneListe({ nom: "Vitesse", options: [30, 40, 50, 60].map((v) => [v, `${v} km/h`]), valeur: R.vitesse, aide: "Donne les rayons du profil en long", change: (v) => { R.vitesse = +v; } }),
+        ligneListe({ nom: "Hiver", options: [["non", "Sans neige"], ["oui", "Neige ou verglas"]], valeur: R.neige ? "oui" : "non", aide: "Pente maximale de 10 %, ou 8 % avec neige ou verglas", change: (v) => { R.neige = v === "oui"; } }),
+        ligneListe({ nom: "Lacets", options: [["partage", "Partagés"], ["semi", "Semi-remorque"], ["autocar", "Autocar"]], valeur: R.lacets, aide: "Partagés : un poids lourd prend les 8 m de chaussée. Sinon, le véhicule choisi reste dans sa voie", change: (v) => { R.lacets = v; } })]),
+      ligneNombre({ nom: "Pente maximale", unite: "%", valeur: R.pente_max, auto: plan ? plan.pente_max : null, facteur: 100, min: 1, max: 30, aide: "Dans un lacet, elle se mesure au bord intérieur", change: (v) => { R.pente_max = v; } }),
+      ligneNombre({ nom: "Rayon minimal", unite: "m", valeur: R.r_min, auto: plan ? plan.r_min : null, decimales: 1, min: 5, max: 1000, aide: "À l'axe", change: (v) => { R.r_min = v; } }),
       ligneListe({ nom: "Extrémités", options: [["oui", "Au terrain"], ["non", "Libres"]], valeur: R.extremites ? "oui" : "non", aide: "Au terrain : l'axe part et arrive au niveau du sol", change: (v) => { R.extremites = v === "oui"; } }),
       titre("Profil en travers"),
       simple("chaussee", { nom: "Chaussée", unite: "m", min: 2, max: 30 }), simple("accotement", { nom: "Accotement", unite: "m", min: 0, max: 10 }),
@@ -68,18 +76,21 @@ function majOutils() {
   $("#b-undo").disabled = histoire.avant.length < 2; $("#b-redo").disabled = !histoire.apres.length; $("#b-fit").disabled = !etat.sommets.length;
   toile.classList.toggle("trace", trace);
 }
-$("#b-axe").addEventListener("click", () => { tracer(!trace); if (trace && innerWidth <= 760) ouvrirReglages(false); });
+$("#b-axe").addEventListener("click", () => { quitter3D(); tracer(!trace); if (trace && innerWidth <= 760) ouvrirReglages(false); });
 $("#b-undo").addEventListener("click", annuler); $("#b-redo").addEventListener("click", retablir); $("#b-fit").addEventListener("click", cadrer);
 function ouvrirCalques(oui) { $("#calques").hidden = !oui; $("#b-calques").setAttribute("aria-expanded", String(oui)); }
 $("#b-calques").addEventListener("click", () => ouvrirCalques($("#calques").hidden));
-function majCalques() { for (const b of $("#fond").children) b.setAttribute("aria-pressed", String(b.dataset.v === calques.fond)); for (const c of document.querySelectorAll("[data-calque]")) c.checked = calques[c.dataset.calque]; enregistrer(); redessiner(); }
+function majCalques() { for (const b of $("#fond").children) b.setAttribute("aria-pressed", String(b.dataset.v === calques.fond)); for (const c of document.querySelectorAll("[data-calque]")) c.checked = calques[c.dataset.calque]; enregistrer(); redessiner(); if (EN3D) vue3.suivre(); }
 $("#fond").addEventListener("click", (e) => { if (e.target.dataset.v) { calques.fond = e.target.dataset.v; majCalques(); } });
 for (const c of document.querySelectorAll("[data-calque]")) c.addEventListener("change", () => { calques[c.dataset.calque] = c.checked; majCalques(); });
 
+// Marges prises par les panneaux : gauche, haut, bas, droite.
+function placeLibre() { const tel = innerWidth <= 760; return { g: 40, h: tel ? 230 : 80, b: $("#profil").hidden ? 40 : $("#profil").offsetHeight + 40, d: tel || $("#rg-corps").hidden ? 40 : 360 }; }
 // Le projet tient dans la partie de la carte que les panneaux laissent libre.
 function cadrer() {
+  if (EN3D) { vue3.cadrer(true); return; }
   const S = etat.sommets; if (!S.length) return;
-  const tel = innerWidth <= 760, g = 40, h = tel ? 170 : 80, b = $("#profil").hidden ? 40 : $("#profil").offsetHeight + 40, d = tel || $("#rg-corps").hidden ? 40 : 360;
+  const { g, h, b, d } = placeLibre();
   const X = S.map((s) => s.x), Y = S.map((s) => s.y), x0 = Math.min(...X), x1 = Math.max(...X), y0 = Math.min(...Y), y1 = Math.max(...Y);
   const r = Math.max((x1 - x0) / Math.max(80, W - g - d), (y1 - y0) / Math.max(80, H - h - b), parPixel(19)) * 1.15;
   vue.z = Math.log2(2 * DEMI / 256 / r); vue.x = (x0 + x1) / 2 + (d - g) / 2 * r; vue.y = (y0 + y1) / 2 - (b - h) / 2 * r; vueChangee();

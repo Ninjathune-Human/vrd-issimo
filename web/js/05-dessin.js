@@ -14,7 +14,7 @@ const emprise = () => [...plan.stations.map((s) => s.q[0]), ...plan.stations.map
 
 function dessiner() {
   pixels(); ctx.fillStyle = "#DDE3E0"; ctx.fillRect(0, 0, W, H);
-  dessinerTuiles(FONDS[calques.fond]);
+  if (FONDS[calques.fond]) dessinerTuiles(FONDS[calques.fond]); else { ctx.fillStyle = "#F4F5F2"; ctx.fillRect(0, 0, W, H); }
   if (calques.cadastre && vue.z >= 15) dessinerTuiles(CADASTRE);
   if (repere) {
     if (calques.courbes && courbes) dessinerCourbes();
@@ -23,11 +23,15 @@ function dessiner() {
   }
   pixels();
 }
-function dessinerCourbes() {
+function tracerCourbes() {
   if (!tracesCourbes) {
     tracesCourbes = [new Path2D(), new Path2D()];
     for (const c of courbes.courbes) { const t = tracesCourbes[+c.m]; c.p.forEach((p, i) => (i ? t.lineTo(p[0], p[1]) : t.moveTo(p[0], p[1]))); if (c.f) t.closePath(); }
   }
+  return tracesCourbes;
+}
+function dessinerCourbes() {
+  tracerCourbes();
   ctx.save(); const e = repereLocal();
   // Dans l'emprise, les courbes du projet remplacent celles du terrain.
   if (complet()) { ctx.beginPath(); ctx.rect(-1e5, -1e5, 2e5, 2e5); chemin(emprise(), true); ctx.clip("evenodd"); }

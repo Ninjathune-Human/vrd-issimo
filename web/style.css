@@ -25,6 +25,9 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round
 #plan { position: fixed; inset: 0; width: 100%; height: 100%; touch-action: none; cursor: grab; }
 #plan.trace { cursor: crosshair; }
 #plan.prise { cursor: pointer; }
+#vue3d { position: fixed; inset: 0; width: 100%; height: 100%; touch-action: none; cursor: grab; outline: none; }
+#vue3d:active { cursor: grabbing; }
+#vue3d:focus-visible { outline: 2px solid var(--accent); outline-offset: -3px; }
 .verre { background: var(--verre); box-shadow: var(--ombre); border-radius: 16px; -webkit-backdrop-filter: blur(20px) saturate(1.6); backdrop-filter: blur(20px) saturate(1.6); }
 #search, #outils, #reglages { position: fixed; z-index: 3; top: calc(var(--bord) + env(safe-area-inset-top, 0px)); }
 
@@ -56,6 +59,10 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round
 .btn:has(> svg:last-child) { padding-inline-end: calc((var(--h) - 20px) / 2); }
 .btn[data-variant="discret"] { background: transparent; color: var(--texte); }
 #b-calques { gap: 0; }
+#vues { height: var(--h); border-radius: calc(.28 * var(--h)); }
+#vues button { min-width: 48px; border-radius: calc(.28 * var(--h) - 2px); }
+#vues button:disabled { opacity: .35; cursor: default; }
+#vues [aria-busy="true"] { opacity: .5; }
 #b-axe { min-width: 128px; }
 .btn:active, .petit:active { scale: .97; }
 .btn:disabled { opacity: .35; cursor: default; scale: none; }
@@ -69,7 +76,7 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round
 .petit { position: relative; display: inline-flex; align-items: center; gap: 2px; height: var(--c); min-width: var(--c); padding: 0 4px; border: 0; border-radius: calc(.28 * var(--c)); background: none; font-weight: 600; font-size: 13px; white-space: nowrap; cursor: pointer; touch-action: manipulation; }
 .petit > span { padding-left: 6px; }
 .petit svg, #rg-tete svg { width: 20px; height: 20px; flex: none; }
-#calques { position: absolute; top: calc(100% + 8px); right: 0; width: 280px; padding: 8px 14px; border-radius: 16px; }
+#calques { position: absolute; top: calc(100% + 8px); right: 0; width: 320px; padding: 8px 14px; border-radius: 16px; }
 
 /* Lignes de réglage : libellé à gauche, commande à droite. */
 .ligne { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: var(--pas); }
@@ -87,7 +94,7 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round
 .seg button { position: relative; flex: 1; padding: 0 8px; border: 0; border-radius: calc(.28 * var(--c) - 2px); background: none; color: var(--texte-2); font-size: 13px; font-weight: 600; white-space: nowrap; cursor: pointer; touch-action: manipulation; }
 .seg button::before { content: ""; position: absolute; inset: min(0px, (100% - 44px) / 2) 0; }
 .seg button[aria-pressed="true"] { background: var(--plein); color: var(--texte); }
-#fond { flex: 0 0 188px !important; }
+#fond { flex: 0 0 232px !important; }
 .bascule { appearance: none; -webkit-appearance: none; position: relative; flex: none; width: 36px; height: 20px; margin: 0; border-radius: 10px; background: var(--filet); cursor: pointer; transition: background-color .15s; }
 .bascule::before { content: ""; position: absolute; left: 2px; top: 2px; width: 16px; height: 16px; border-radius: 50%; background: #FFF; transition: translate .15s; }
 .bascule:checked { background: var(--accent); }
@@ -130,6 +137,8 @@ i.deblai { background: var(--deblai); } i.remblai { background: var(--remblai); 
   #search { width: auto; right: calc(var(--bord) + env(safe-area-inset-right, 0px)); }
   #outils { top: calc(var(--bord) + var(--h) + 20px + env(safe-area-inset-top, 0px)); left: calc(var(--bord) + env(safe-area-inset-left, 0px)); right: auto; }
   #b-axe { min-width: 0; }
+  #vues { position: absolute; left: 0; top: calc(100% + 14px); background: var(--verre); box-shadow: var(--ombre); }
+  #vues button { min-width: 56px; }
   #reglages { top: calc(var(--bord) + 2 * var(--h) + 40px + env(safe-area-inset-top, 0px)); width: auto; left: calc(var(--bord) + env(safe-area-inset-left, 0px)); max-height: calc(100% - 2 * var(--h) - 56px - var(--bas, 0px)); }
   #reglages:not(.ouvert) { left: auto; }
   #calques { right: auto; left: 0; }

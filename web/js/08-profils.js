@@ -52,7 +52,7 @@ function dessinerLong() {
 function dessinerTravers() {
   const f = preparer(cTravers); if (!f || !complet()) return;
   const t = Moteur.appeler("travers_json", { s: curseur === null ? plan.longueur / 2 : curseur }); if (!t) return;
-  const { g, w, h } = f, g0 = 44, d0 = w - 14, haut = 26, bas = h - 8, D = t.tn.map((p) => p[0]), Zs = [...t.tn, ...t.projet, ...t.arase].map((p) => p[1]);
+  const { g, w, h } = f, g0 = 44, d0 = w - 14, haut = 26, bas = h - 8, D = [...t.tn, ...t.projet].map((p) => p[0]), Zs = [...t.tn, ...t.projet, ...t.arase].map((p) => p[1]);
   const x0 = Math.min(...D), x1 = Math.max(...D), z0 = Math.min(...Zs), z1 = Math.max(...Zs), e = Math.min((d0 - g0) / (x1 - x0), (bas - haut) / Math.max(1, z1 - z0)); // même échelle dans les deux sens
   const mx = (x0 + x1) / 2, mz = (z0 + z1) / 2, X = (d) => (g0 + d0) / 2 + (d - mx) * e, Y = (z) => (haut + bas) / 2 - (z - mz) * e, demi = (bas - haut) / 2 / e;
   graduer(g, d0, h, mz - demi, mz + demi, Y, g0);
@@ -63,7 +63,7 @@ function dessinerTravers() {
   g.fillStyle = couleur("texte"); g.font = police(12); g.textAlign = "center"; g.fillText(`Profil à ${nb(t.s)} m`, (g0 + d0) / 2, 15);
 }
 function majProfil() {
-  const b = $("#profil"), vu = !!complet(); if (b.hidden === vu) { b.hidden = !vu; placer(); } if (!vu) return;
+  const b = $("#profil"), vu = !!complet(); if (b.hidden === vu) { b.hidden = !vu; placer(); } majVues(); if (!vu) { quitter3D(); return; }
   if (curseur !== null && curseur > plan.longueur) curseur = null;
   const v = plan.volumes, eq = Math.abs(v.solde) <= Math.max(0.5, 0.004 * (v.deblai + v.remblai));
   $("#v-long").textContent = nb(plan.longueur) + " m"; $("#v-deblai").textContent = nb(v.deblai) + " m³"; $("#v-remblai").textContent = nb(v.remblai) + " m³";
@@ -75,7 +75,7 @@ function majProfil() {
 }
 function remplirAlertes() {
   $("#alertes").textContent = "";
-  for (const a of plan.alertes) $("#alertes").append(creer("button", { type: "button", onclick: () => { curseur = a.s; const p = deLocal(surAxe(a.s).p); vue.x = p[0]; vue.y = p[1] - $("#profil").offsetHeight / 2 * parPixel(); vueChangee(); majProfil(); } }, a.texte, creer("span", { textContent: nb(a.s) + " m" })));
+  for (const a of plan.alertes) $("#alertes").append(creer("button", { type: "button", onclick: () => { curseur = a.s; const c = surAxe(a.s), p = deLocal(c.p); if (EN3D) { vue3.aller({ x: c.p[0], y: c.p[1], z: c.z }, 400); vue3.marquer(); majProfil(); return; } vue.x = p[0]; vue.y = p[1] - $("#profil").offsetHeight / 2 * parPixel(); vueChangee(); majProfil(); } }, a.texte, creer("span", { textContent: nb(a.s) + " m" })));
 }
 function ouvrirAlertes(oui) { $("#alertes").hidden = !oui; $("#b-alertes").setAttribute("aria-expanded", String(oui)); if (oui) remplirAlertes(); }
 $("#b-alertes").addEventListener("click", () => ouvrirAlertes($("#alertes").hidden));
@@ -84,15 +84,17 @@ function montrerProfil(v) { vueProfil = v; for (const b of $("#vue-profil").chil
 $("#vue-profil").addEventListener("click", (e) => { if (e.target.dataset.v) montrerProfil(e.target.dataset.v); });
 function placer() { document.documentElement.style.setProperty("--bas", $("#profil").hidden ? "0px" : $("#profil").offsetHeight + 12 + "px"); }
 
+// Le profil montré se voit aussi sur le plan ou en 3D.
+function suivreCurseur() { if (EN3D) { vue3.marquer(); vue3.rendre(); } else redessiner(); }
 // Sur le profil en long : promener le curseur, tirer un sommet pour imposer son altitude, toucher une pente pour la choisir.
 let geste2 = null;
 const ici = (e) => { const r = cLong.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
 const noeudA = (p, k) => plan.noeuds.find((n) => n.sommet !== null && dist([echelle.X(n.s), echelle.Y(n.z)], p) < k);
-cLong.addEventListener("pointerdown", (e) => { if (!echelle || trace) return; const p = ici(e), n = noeudA(p, e.pointerType === "mouse" ? 11 : 22); cLong.setPointerCapture(e.pointerId); geste2 = { p0: p, n: n ? n.sommet : null, z: echelle.z, bouge: false }; if (!n) { curseur = echelle.S(p[0]); majProfil(); redessiner(); } });
+cLong.addEventListener("pointerdown", (e) => { if (!echelle || trace) return; const p = ici(e), n = noeudA(p, e.pointerType === "mouse" ? 11 : 22); cLong.setPointerCapture(e.pointerId); geste2 = { p0: p, n: n ? n.sommet : null, z: echelle.z, bouge: false }; if (!n) { curseur = echelle.S(p[0]); majProfil(); suivreCurseur(); } });
 cLong.addEventListener("pointermove", (e) => {
   if (!echelle) return; const p = ici(e);
   if (geste2 && geste2.n !== null) { if (!geste2.bouge && dist(p, geste2.p0) < 4) return; geste2.bouge = true; etat.sommets[geste2.n].z = Math.round(echelle.Z(p[1]) * 100) / 100; recalculer(); return; }
-  if (geste2 || e.pointerType === "mouse") { if (geste2 && dist(p, geste2.p0) > 6) geste2.bouge = true; curseur = echelle.S(p[0]); cLong.style.cursor = noeudA(p, 11) ? "ns-resize" : "default"; dessinerLong(); dessinerTravers(); redessiner(); }
+  if (geste2 || e.pointerType === "mouse") { if (geste2 && dist(p, geste2.p0) > 6) geste2.bouge = true; curseur = echelle.S(p[0]); cLong.style.cursor = noeudA(p, 11) ? "ns-resize" : "default"; dessinerLong(); dessinerTravers(); suivreCurseur(); }
 });
 const fin2 = (e) => {
   const g = geste2; geste2 = null; if (!g || !echelle) return;
@@ -101,4 +103,4 @@ const fin2 = (e) => {
   majProfil();
 };
 cLong.addEventListener("pointerup", fin2); cLong.addEventListener("pointercancel", () => { geste2 = null; });
-cLong.addEventListener("pointerleave", (e) => { if (!geste2 && e.pointerType === "mouse") { curseur = null; dessinerLong(); dessinerTravers(); redessiner(); } });
+cLong.addEventListener("pointerleave", (e) => { if (!geste2 && e.pointerType === "mouse") { curseur = null; dessinerLong(); dessinerTravers(); suivreCurseur(); } });

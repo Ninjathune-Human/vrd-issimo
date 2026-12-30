@@ -6,6 +6,7 @@ const MODELES = [
 const Z_RELIEF = 15.5, MARGE = 130; // zoom où le relief de la vue est lu ; terrain lu autour de l'axe (m)
 let zone = null;      // { x0, y0, x1, y1 } en Mercator
 let repere = null;    // origine Mercator et échelle du repère local
+let releve = null;    // grille d'altitudes : { o, pas, nx, z }, du sud au nord
 let courbes = null, tracesCourbes = null, etatRelief = "", lecture = 0, attente = 0;
 const versLocal = ([x, y]) => [(x - repere.o[0]) * repere.k, (y - repere.o[1]) * repere.k];
 const deLocal = ([x, y]) => [x / repere.k + repere.o[0], y / repere.k + repere.o[1]];
@@ -30,7 +31,7 @@ async function lireRelief() {
     if (n !== lecture) return;
     etatRelief = grille ? "" : "L'IGN n'a pas de relief ici";
     zone = z;
-    if (grille) { repere = r; courbes = Moteur.relief(grille); tracesCourbes = null; calculer(); }
+    if (grille) { repere = r; releve = grille; courbes = Moteur.relief(grille); tracesCourbes = null; calculer(); }
   } catch (e) {
     if (n !== lecture) return;
     etatRelief = "Le relief de l'IGN ne répond pas"; setTimeout(suivreRelief, 5000);

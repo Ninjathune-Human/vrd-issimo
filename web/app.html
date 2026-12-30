@@ -7,10 +7,14 @@
 <meta name="description" content="Tracé routier et VRD en temps réel sur le relief IGN.">
 <meta name="theme-color" content="#E8ECEA">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23171c1a'/%3E%3Cpath d='M6 23c8 0 7-13 20-13' fill='none' stroke='%23fff' stroke-width='6'/%3E%3Cpath d='M6 23c8 0 7-13 20-13' fill='none' stroke='%23d3372c' stroke-width='1.6'/%3E%3C/svg%3E">
+<!-- three.js n'est chargé qu'à l'ouverture de la vue 3D -->
+<script type="importmap">{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.js" } }</script>
 <style>__STYLE__</style>
 </head>
 <body>
 <canvas id="plan" aria-label="Carte et tracé"></canvas>
+
+<canvas id="vue3d" tabindex="0" aria-label="Vue 3D du projet. Flèches : tourner. Plus et moins : zoomer." hidden></canvas>
 
 <div id="search" class="verre" role="search">
   <label class="recherche">
@@ -26,8 +30,9 @@
   <button class="btn" data-variant="discret" id="b-redo" type="button" aria-label="Rétablir" title="Rétablir"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="m13 4 3.5 3.500L13 11M16 7.500H8.500a4.25 4.25 0 0 0 0 8.500H12"/></svg></button>
   <button class="btn" data-variant="discret" id="b-fit" type="button" aria-label="Cadrer le projet" title="Cadrer le projet"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3.5 7V3.500H7M13 3.500h3.500V7M16.5 13v3.500H13M7 16.500H3.500V13"/></svg></button>
   <button class="btn" data-variant="discret" id="b-calques" type="button" aria-expanded="false" aria-controls="calques" aria-label="Calques" title="Calques"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="m10 3 7 4-7 4-7-4zM3.5 11 10 14.7 16.5 11"/></svg><svg class="chevron" viewBox="0 0 20 20" aria-hidden="true"><path d="m6.5 8.5 3.5 3.5 3.5-3.5"/></svg></button>
+  <span class="seg" id="vues" role="group" aria-label="Vue"><button type="button" data-v="plan" aria-pressed="true">Plan</button><button type="button" data-v="3d" aria-pressed="false">3D</button></span>
   <div id="calques" class="verre" hidden>
-    <div class="ligne"><span>Fond</span><span class="seg" id="fond" role="group" aria-label="Fond de carte"><button type="button" data-v="photo">Photo</button><button type="button" data-v="plan">Plan</button><button type="button" data-v="lidar">LiDAR</button></span></div>
+    <div class="ligne"><span>Fond</span><span class="seg" id="fond" role="group" aria-label="Fond de carte"><button type="button" data-v="photo">Photo</button><button type="button" data-v="plan">Plan</button><button type="button" data-v="lidar">LiDAR</button><button type="button" data-v="blanc">Blanc</button></span></div>
     <label class="ligne"><span>Cadastre</span><input type="checkbox" class="bascule" data-calque="cadastre"></label>
     <label class="ligne"><span>Courbes de niveau</span><input type="checkbox" class="bascule" data-calque="courbes"></label>
   </div>

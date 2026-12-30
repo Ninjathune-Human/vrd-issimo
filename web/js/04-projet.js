@@ -1,18 +1,21 @@
 // Projet : sommets de l'axe en Mercator, réglages, calcul, historique, enregistrement dans le navigateur.
 const VOIES = {
+  montagne: { nom: "Relief difficile", chaussee: 5.5, accotement: 1 },
   desserte: { nom: "Desserte", chaussee: 6, accotement: 1 },
-  montagne: { nom: "Montagne", chaussee: 6, accotement: 1.5 },
   r2: { nom: "Route R2", chaussee: 6.5, accotement: 2.75 },
   r1: { nom: "Route R1", chaussee: 7, accotement: 2.75 },
 };
-const REGLAGES = { voie: "desserte", chaussee: 6, accotement: 1, devers: 0.025, talus_deblai: 1, talus_remblai: 2 / 3, structure: 0.4, decapage: 0.2, reemploi: 1, extremites: true };
+// Relief difficile, routes neuves : chaussée et bande dérasée selon les fonctions (ARP 2022, tableau 14).
+const FONCTIONS = [["elevees", "Élevées", 6.5, 1.75], ["moyennes", "Intermédiaires", 6, 1.5], ["moderees", "Modérées", 5.5, 1.5], ["faibles", "Faible trafic", 5.5, 1]];
+const REGLAGES = { voie: "montagne", chaussee: 5.5, accotement: 1, vitesse: 40, neige: false, lacets: "partage", devers: 0.025, talus_deblai: 1, talus_remblai: 2 / 3, structure: 0.4, decapage: 0.2, reemploi: 1, extremites: true };
 const etat = { sommets: [], reglages: { ...REGLAGES } };
 let plan = null, survol = null, trace = false, choix = null, curseur = null; // choix : { type: "sommet" | "cote", i }
+let EN3D = false, vue3 = null;
 const calques = { fond: "photo", cadastre: true, courbes: true };
 
 function calculer() {
   if (geste && geste.vers) { const v = geste.vers; geste.vers = null; deplacer(v); } else calculerPlan();
-  majProfil(); redessiner();
+  majProfil(); redessiner(); if (EN3D) vue3.suivre();
 }
 function calculerPlan() {
   const S = trace && survol ? [...etat.sommets, survol] : etat.sommets;

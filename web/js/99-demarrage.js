@@ -10,7 +10,7 @@ function redimensionner() {
   } catch (e) { /* première visite ou stockage indisponible */ }
   ouvrirReglages(innerWidth > 1100); montrerProfil("long"); majCalques(); majReglages();
   new ResizeObserver(redimensionner).observe(toile); redimensionner();
-  matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => majProfil());
+  matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => { majProfil(); if (EN3D) vue3.suivre(); });
   try { await Moteur.charger(); } catch (e) { $("#invite").hidden = false; $("#invite").textContent = "Ce navigateur ne peut pas lancer le moteur de calcul"; return; }
   calculer(); valider();
 })();

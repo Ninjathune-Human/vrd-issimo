@@ -1,4 +1,4 @@
-use vrd_issimo::projet::{etudier, Demande, Plan, Reglages, SommetProjet, TypeVoie};
+use vrd_issimo::projet::{etudier, Demande, Lacets, Plan, Reglages, SommetProjet, TypeVoie};
 use vrd_issimo::relief::{courbes, Relief};
 
 fn relief(f: impl Fn(f64, f64) -> f64) -> Relief {
@@ -7,7 +7,7 @@ fn relief(f: impl Fn(f64, f64) -> f64) -> Relief {
     Relief { o: [-100.0, -200.0], pas: [1.0, 1.0], nx, z }
 }
 fn reglages() -> Reglages {
-    Reglages { voie: TypeVoie::Desserte, chaussee: 6.0, accotement: 1.0, devers: 0.025, talus_deblai: 1.0, talus_remblai: 2.0 / 3.0, structure: 0.4, decapage: 0.2, reemploi: 1.0, extremites: true }
+    Reglages { voie: TypeVoie::Desserte, chaussee: 6.0, accotement: 1.0, devers: 0.025, talus_deblai: 1.0, talus_remblai: 2.0 / 3.0, structure: 0.4, decapage: 0.2, reemploi: 1.0, extremites: true, r_min: None, pente_max: None, neige: false, vitesse: 40.0, lacets: Lacets::Partage }
 }
 fn sommet(x: f64, y: f64) -> SommetProjet { SommetProjet { x, y, ..Default::default() } }
 fn demande(sommets: Vec<SommetProjet>) -> Demande { Demande { sommets, reglages: reglages(), equidistance: 1.0, maitresse: 5.0 } }
@@ -173,4 +173,58 @@ fn le_voisin_cede_avant_le_minimum() {
 fn sans_place_le_sommet_est_signale() {
     let p = plan(&demande(vec![sommet(0.0, 0.0), sommet(10.0, 0.0), sommet(10.0, 10.0)]), &relief(versant));
     assert!(p.raccords[1].court && p.alertes.iter().any(|a| a.texte.contains("minimum 16 m")), "{:?}", p.alertes);
+}
+
+/// Deux branches de 160 m à 20°, sur un versant de 25 %.
+fn epingle(voie: TypeVoie) -> Demande {
+    let (c, s) = (10f64.to_radians().cos(), 10f64.to_radians().sin());
+    let mut d = demande(vec![sommet(160.0 * c, 160.0 * s), sommet(0.0, 0.0), sommet(160.0 * c, -160.0 * s)]);
+    d.reglages.voie = voie;
+    d
+}
+
+#[test]
+fn relief_difficile_valeurs_du_guide() {
+    let mut g = reglages();
+    g.voie = TypeVoie::Montagne;
+    // Chaussée de 8 m, 6,50 m à l'intérieur : 11,50 m à l'axe, arrondis à 12.
+    assert_eq!((g.norme().r_min, g.norme().pente), (12.0, 0.10));
+    g.neige = true;
+    g.lacets = Lacets::Autocar;
+    assert_eq!((g.norme().r_min, g.norme().pente), (22.0, 0.08));
+    (g.r_min, g.pente_max) = (Some(9.0), Some(0.14));
+    assert_eq!((g.norme().r_min, g.norme().pente), (9.0, 0.14));
+}
+
+#[test]
+fn lacet_de_montagne() {
+    let p = plan(&epingle(TypeVoie::Montagne), &relief(|_, y| 100.0 + 0.25 * y));
+    let q = &p.raccords[1];
+    assert!(q.lacet && q.r == 12.0 && (q.sl - 2.0).abs() < 1e-9 && q.lc == 0.0, "{q:?}");
+    // Dans la boucle, 10 % au plus au bord interne : 10 x 7 / 12 = 5,8 % à l'axe.
+    assert!(p.pentes.iter().filter(|t| (t.s1 - q.s).abs() < 1.0 || (t.s0 - q.s).abs() < 1.0).all(|t| t.p.abs() < 0.0593), "{:?}", p.pentes);
+}
+
+#[test]
+fn branches_voisines_sans_recouvrement() {
+    // Aucun point d'un talus n'est plus près d'une autre branche que de la sienne.
+    let p = plan(&epingle(TypeVoie::Montagne), &relief(|_, y| 100.0 + 0.25 * y));
+    for m in &p.stations {
+        for pied in [m.q[0], m.q[6]] {
+            let d = (pied[0] - m.q[3][0]).hypot(pied[1] - m.q[3][1]);
+            let proche = p.stations.iter().map(|o| (pied[0] - o.q[3][0]).hypot(pied[1] - o.q[3][1])).fold(f64::MAX, f64::min);
+            assert!(proche > d - 0.05, "{} : {proche} < {d}", m.s);
+        }
+    }
+}
+
+#[test]
+fn pente_resultante_limitee() {
+    let mut d = epingle(TypeVoie::Montagne);
+    d.reglages.extremites = false;
+    d.sommets[0].p = Some(-0.09);
+    let p = plan(&d, &relief(|_, y| 100.0 + 0.25 * y));
+    let m = p.stations.iter().min_by(|a, b| (a.s - p.raccords[1].s + 8.0).abs().total_cmp(&(b.s - p.raccords[1].s + 8.0).abs())).unwrap();
+    let devers = (m.q[4][2] - m.z).abs() / (m.q[4][0] - m.q[3][0]).hypot(m.q[4][1] - m.q[3][1]);
+    assert!(devers < 0.0445, "{devers}");
 }

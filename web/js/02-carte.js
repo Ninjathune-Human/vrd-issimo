@@ -25,14 +25,15 @@ function tuile(L, z, x, y) {
   const cle = `${L.nom}/${z}/${x}/${y}`;
   let t = tuiles.get(cle);
   if (!t) {
-    t = new Image();
+    t = new Image(); t.crossOrigin = "anonymous"; // la vue 3D recopie les tuiles
     t.onload = () => { t.pret = true; redessiner(); };
-    t.src = `https://data.geopf.fr/wmts?SERVICE=WMTS&REQUEST=GetTile&VERSION=1.0.0&LAYER=${L.nom}&STYLE=${encodeURIComponent(L.style)}&TILEMATRIXSET=${L.tms}&TILEMATRIX=${z}&TILEROW=${y}&TILECOL=${x}&FORMAT=${L.format}`;
+    t.src = urlTuile(L, z, x, y);
     tuiles.set(cle, t);
     if (tuiles.size > 600) tuiles.delete(tuiles.keys().next().value);
   }
   return t;
 }
+const urlTuile = (L, z, x, y) => `https://data.geopf.fr/wmts?SERVICE=WMTS&REQUEST=GetTile&VERSION=1.0.0&LAYER=${L.nom}&STYLE=${encodeURIComponent(L.style)}&TILEMATRIXSET=${L.tms}&TILEMATRIX=${z}&TILEROW=${y}&TILECOL=${x}&FORMAT=${L.format}`;
 function dessinerTuiles(L) {
   const tz = Math.max(0, Math.min(L.max, Math.round(vue.z + Math.log2(Math.min(2, DPR))))), n = 2 ** tz, r = parPixel(), c = 256 * 2 ** (vue.z - tz);
   const [x0, y1] = deEcran([0, 0]), [x1, y0] = deEcran([W, H]), rang = (v) => Math.max(0, Math.min(n - 1, Math.floor(v / (2 * DEMI) * n)));

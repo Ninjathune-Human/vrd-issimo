@@ -14,14 +14,16 @@
 - Aucun rayon sous le minimum du type de voie : un angle fermé devient un lacet, un sommet tiré s'arrête à la limite. Les courbes sont élargies côté intérieur.
 - La ligne rouge suit le terrain sous la pente maximale, puis se cale en hauteur jusqu'à l'équilibre des terres. Les pentes et altitudes imposées sont tenues.
 - Profils en long et en travers, volumes, points à revoir (rayons, pentes, talus sans entrée en terre).
-- Valeurs R1, R2 et relief difficile : ARP 2022 (Cerema). Desserte : valeurs usuelles, girations d'une voie engins (11 m à l'intérieur, S = 15 / R).
+- Vue 3D : terrain relevé, déblais, remblais et chaussée, bâtiments de la BD TOPO, en rouge ceux que le projet touche.
+- Relief difficile (ARP 2022, chapitre 6) : largeurs selon les fonctions, 10 % ou 8 % de pente, lacets à 6,50 m de rayon intérieur sur 8 m de chaussée, clothoïdes facultatives. Pente et rayon limites se modifient.
+- Valeurs R1 et R2 : ARP 2022 (Cerema). Desserte : valeurs usuelles, girations d'une voie engins (11 m à l'intérieur, S = 15 / R).
 - Moteur Rust compilé en WebAssembly, un seul fichier `index.html`, PC, iPad et iPhone. Le projet reste dans le navigateur.
 
 Outil d'esquisse : les volumes dépendent du relief de l'IGN et ne remplacent ni un levé ni une étude géotechnique.
 
 **Compiler.** `./build.sh` (Rust avec la cible `wasm32-unknown-unknown`, Python 3), puis ouvrir `dist/index.html`.
 
-**Licence.** [MIT](LICENSE). Dépendances `serde` et `serde_json` sous MIT ou Apache-2.0. Données © IGN, selon ses conditions.
+**Licence.** [MIT](LICENSE). Dépendances `serde` et `serde_json` sous MIT ou Apache-2.0, `three.js` sous MIT. Données © IGN, selon ses conditions.
 
 ## English
 
@@ -33,11 +35,13 @@ Outil d'esquisse : les volumes dépendent du relief de l'IGN et ne remplacent ni
 - No radius below the minimum for the road type: a sharp angle becomes a hairpin loop, a dragged vertex stops at the limit. Curves are widened on the inside.
 - The vertical profile follows the terrain within the maximum gradient, then shifts in height until earthworks balance. Imposed gradients and elevations are kept.
 - Long and cross sections, volumes, points to review (radii, gradients, slopes that never meet the ground).
-- R1, R2 and difficult terrain values: ARP 2022 (Cerema). Access roads: common practice, with French fire-engine turning rules (11 m inner radius, S = 15 / R).
+- 3D view: surveyed terrain, cut, fill and roadway, BD TOPO buildings, in red those the project hits.
+- Difficult terrain (ARP 2022, chapter 6): widths by road function, 10% or 8% gradient, hairpins with a 6.5 m inner radius on an 8 m roadway, optional clothoids. Gradient and radius limits can be changed.
+- R1 and R2 values: ARP 2022 (Cerema). Access roads: common practice, with French fire-engine turning rules (11 m inner radius, S = 15 / R).
 - Rust engine compiled to WebAssembly, a single `index.html`, for PC, iPad and iPhone. Projects stay in the browser.
 
 A sketching tool: volumes depend on IGN elevation data and replace neither a survey nor a geotechnical study.
 
 **Build.** `./build.sh` (Rust with the `wasm32-unknown-unknown` target, Python 3), then open `dist/index.html`.
 
-**Licence.** [MIT](LICENSE). Dependencies `serde` and `serde_json` under MIT or Apache-2.0. Data © IGN, under its terms.
+**Licence.** [MIT](LICENSE). Dependencies `serde` and `serde_json` under MIT or Apache-2.0, `three.js` under MIT. Data © IGN, under its terms.
