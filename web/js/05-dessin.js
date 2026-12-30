@@ -151,7 +151,7 @@ const stationA = (s) => plan.stations.find((q) => q.s >= s - 1e-6) || plan.stati
 let occupes = []; // points de l'écran pris par les sommets, les poignées et les cotes
 function dessinerTabulation() {
   // Les points de passage prennent leur place d'abord.
-  const poses = [], pris = occupes = etat.sommets.flatMap((q, i) => { const s = versEcran([q.x, q.y]); if (trace || !poigneeVisible(i)) return [s]; const a = poigneeRayon(i), [x, y] = placeRayon(s, a); return [s, a, [x - 8, y], [x + 8, y]]; }); ctx.lineCap = "butt"; ctx.font = police(11); const long = ctx.measureText("0000,00").width;
+  const poses = [], pris = occupes = etat.sommets.flatMap((q, i) => { const s = versEcran([q.x, q.y]); if (trace || !poigneeVisible(i)) return [s]; const a = poigneeRayon(i), [x, y] = placeRayon(s, a); return [s, a, [x - 8, y], [x + 8, y]]; }).concat(plan.passages.map((s) => ecranLocal(surAxe(s).p))); ctx.lineCap = "butt"; ctx.font = police(11); const long = ctx.measureText("0000,00").width;
   for (const t of [...plan.tabulation].sort((a, b) => (a.passage === null) - (b.passage === null))) {
     const s = stationA(t.s), [a, b] = [s.q[1], s.q[5]].map(ecranLocal), l = dist(a, b) || 1, u = [(a[0] - b[0]) / l, (a[1] - b[1]) / l], passe = t.passage !== null, m = ecranLocal(s.q[3]);
     if (m[0] < -50 || m[0] > W + 50 || m[1] < -50 || m[1] > H + 50) continue;
