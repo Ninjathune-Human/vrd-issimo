@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>VRD-ISSIMO</title>
+<meta name="description" content="Tracé routier et VRD en temps réel sur le relief IGN.">
+<meta name="theme-color" content="#E8ECEA">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23171c1a'/%3E%3Cpath d='M6 23c8 0 7-13 20-13' fill='none' stroke='%23fff' stroke-width='6'/%3E%3Cpath d='M6 23c8 0 7-13 20-13' fill='none' stroke='%23d3372c' stroke-width='1.6'/%3E%3C/svg%3E">
+<style>__STYLE__</style>
+</head>
+<body>
+<canvas id="plan" aria-label="Carte et tracé"></canvas>
+
+<div id="search" class="verre" role="search">
+  <label class="recherche">
+    <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><circle cx="7.8" cy="7.8" r="5.3"/><path d="m11.8 11.8 3.7 3.7"/></svg>
+    <input id="q" type="text" enterkeyhint="search" placeholder="Adresse, commune, lieu-dit" autocomplete="off" spellcheck="false" aria-label="Rechercher un lieu" role="combobox" aria-expanded="false" aria-controls="results">
+  </label>
+  <div id="results" role="listbox" aria-label="Lieux trouvés" hidden></div>
+</div>
+
+<nav id="outils" class="verre" aria-label="Outils">
+  <button class="btn" id="b-axe" type="button"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 15c7 0 6-9 14-9"/><circle cx="3.5" cy="15" r="1.6"/><circle cx="16.5" cy="6" r="1.6"/></svg><span>Tracer l'axe</span></button>
+  <button class="btn" data-variant="discret" id="b-undo" type="button" aria-label="Annuler" title="Annuler"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M7 4 3.5 7.5 7 11M4 7.5h7.5a4.25 4.25 0 0 1 0 8.500H8"/></svg></button>
+  <button class="btn" data-variant="discret" id="b-redo" type="button" aria-label="Rétablir" title="Rétablir"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="m13 4 3.5 3.500L13 11M16 7.500H8.500a4.25 4.25 0 0 0 0 8.500H12"/></svg></button>
+  <button class="btn" data-variant="discret" id="b-fit" type="button" aria-label="Cadrer le projet" title="Cadrer le projet"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3.5 7V3.500H7M13 3.500h3.500V7M16.5 13v3.500H13M7 16.500H3.500V13"/></svg></button>
+  <button class="btn" data-variant="discret" id="b-calques" type="button" aria-expanded="false" aria-controls="calques" aria-label="Calques" title="Calques"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="m10 3 7 4-7 4-7-4zM3.5 11 10 14.7 16.5 11"/></svg><svg class="chevron" viewBox="0 0 20 20" aria-hidden="true"><path d="m6.5 8.5 3.5 3.5 3.5-3.5"/></svg></button>
+  <div id="calques" class="verre" hidden>
+    <div class="ligne"><span>Fond</span><span class="seg" id="fond" role="group" aria-label="Fond de carte"><button type="button" data-v="photo">Photo</button><button type="button" data-v="plan">Plan</button><button type="button" data-v="lidar">LiDAR</button></span></div>
+    <label class="ligne"><span>Cadastre</span><input type="checkbox" class="bascule" data-calque="cadastre"></label>
+    <label class="ligne"><span>Courbes de niveau</span><input type="checkbox" class="bascule" data-calque="courbes"></label>
+  </div>
+</nav>
+
+<section id="reglages" class="verre" aria-label="Réglages">
+  <button id="rg-tete" type="button" aria-expanded="true" aria-controls="rg-corps"><b id="rg-titre">Projet</b><svg class="chevron" viewBox="0 0 20 20" aria-hidden="true"><path d="m6 8 4 4 4-4"/></svg></button>
+  <div id="rg-corps"></div>
+</section>
+
+<section id="profil" class="verre" aria-label="Profils" hidden>
+  <header>
+    <dl id="bilan">
+      <div><dt>Longueur</dt><dd id="v-long"></dd></div>
+      <div><dt><i class="deblai"></i>Déblai</dt><dd id="v-deblai"></dd></div>
+      <div><dt><i class="remblai"></i>Remblai</dt><dd id="v-remblai"></dd></div>
+      <div><dt id="l-solde"></dt><dd id="v-solde"></dd></div>
+    </dl>
+    <button class="petit" id="b-alertes" type="button" aria-expanded="false" aria-controls="alertes" hidden><span></span><svg class="chevron" viewBox="0 0 20 20" aria-hidden="true"><path d="m6 8 4 4 4-4"/></svg></button>
+    <span class="seg" id="vue-profil" role="group" aria-label="Profil affiché"><button type="button" data-v="long">En long</button><button type="button" data-v="travers">En travers</button></span>
+    <button class="petit" id="b-profil" type="button" aria-expanded="true" aria-controls="profil-corps" aria-label="Profils" title="Profils"><svg class="chevron" viewBox="0 0 20 20" aria-hidden="true"><path d="m6 8 4 4 4-4"/></svg></button>
+  </header>
+  <div id="alertes" class="verre" hidden></div>
+  <div id="profil-corps"><canvas id="long" aria-label="Profil en long"></canvas><canvas id="travers" aria-label="Profil en travers"></canvas></div>
+</section>
+
+<div id="invite" class="verre" role="status" hidden></div>
+<div id="source">© IGN</div>
+<noscript>VRD-ISSIMO a besoin de JavaScript.</noscript>
+<script id="moteur" type="application/octet-stream">__WASM__</script>
+<script>
+__SCRIPT__
+</script>
+</body>
+</html>

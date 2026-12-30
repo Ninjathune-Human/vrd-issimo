@@ -1,0 +1,21 @@
+[package]
+name = "vrd-issimo"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "Moteur de tracé routier et VRD sur le relief IGN"
+
+[lib]
+name = "vrd_issimo"
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true

@@ -1,0 +1,16 @@
+// Démarrage.
+function redimensionner() {
+  DPR = Math.min(window.devicePixelRatio || 1, 2.5); W = toile.clientWidth; H = toile.clientHeight;
+  toile.width = Math.round(W * DPR); toile.height = Math.round(H * DPR); placer(); majProfil(); dessiner();
+}
+(async function () {
+  try {
+    const s = JSON.parse(localStorage.getItem("vrd-issimo"));
+    if (s) { Object.assign(vue, s.vue); Object.assign(calques, s.calques); etat.sommets = s.etat.sommets; Object.assign(etat.reglages, s.etat.reglages); }
+  } catch (e) { /* première visite ou stockage indisponible */ }
+  ouvrirReglages(innerWidth > 1100); montrerProfil("long"); majCalques(); majReglages();
+  new ResizeObserver(redimensionner).observe(toile); redimensionner();
+  matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => majProfil());
+  try { await Moteur.charger(); } catch (e) { $("#invite").hidden = false; $("#invite").textContent = "Ce navigateur ne peut pas lancer le moteur de calcul"; return; }
+  calculer(); valider();
+})();

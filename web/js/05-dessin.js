@@ -1,0 +1,142 @@
+// Dessin de la carte : fond, courbes de niveau, terrassements, chaussée, axe et poignées.
+const TEINTES = { deblai: "#E08A2E", remblai: "#2E9C7B", projet: "#D3372C", courbe: "#7A4313", accent: "#0A6FE8", alerte: "#B45309" };
+const police = (t, g = 600) => `${g} ${t}px ${getComputedStyle(document.body).fontFamily}`;
+let etiquettes = []; // pentes affichées, pour les toucher
+const ecranLocal = (p) => versEcran(deLocal(p));
+function repereLocal() {
+  const e = 1 / (repere.k * parPixel()), o = versEcran(repere.o);
+  ctx.setTransform(DPR * e, 0, 0, -DPR * e, DPR * o[0], DPR * o[1]);
+  return e;
+}
+const pixels = () => ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+const chemin = (L, ferme) => { L.forEach((p, i) => (i ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1]))); if (ferme) ctx.closePath(); };
+const emprise = () => [...plan.stations.map((s) => s.q[0]), ...plan.stations.map((s) => s.q[6]).reverse()];
+
+function dessiner() {
+  pixels(); ctx.fillStyle = "#DDE3E0"; ctx.fillRect(0, 0, W, H);
+  dessinerTuiles(FONDS[calques.fond]);
+  if (calques.cadastre && vue.z >= 15) dessinerTuiles(CADASTRE);
+  if (repere) {
+    if (calques.courbes && courbes) dessinerCourbes();
+    if (complet()) dessinerProjet();
+    if (etat.sommets.length) dessinerAxe();
+  }
+  pixels();
+}
+function dessinerCourbes() {
+  if (!tracesCourbes) {
+    tracesCourbes = [new Path2D(), new Path2D()];
+    for (const c of courbes.courbes) { const t = tracesCourbes[+c.m]; c.p.forEach((p, i) => (i ? t.lineTo(p[0], p[1]) : t.moveTo(p[0], p[1]))); if (c.f) t.closePath(); }
+  }
+  ctx.save(); const e = repereLocal();
+  // Dans l'emprise, les courbes du projet remplacent celles du terrain.
+  if (complet()) { ctx.beginPath(); ctx.rect(-1e5, -1e5, 2e5, 2e5); chemin(emprise(), true); ctx.clip("evenodd"); }
+  const ecart = courbes.espacement * e; ctx.lineJoin = "round";
+  for (const [i, visible, l] of [[0, ecart > 6, 0.8], [1, ecart * courbes.maitresse / courbes.equidistance > 5, 1.5]]) if (visible) {
+    ctx.strokeStyle = "rgba(255, 255, 255, .55)"; ctx.lineWidth = (l + 1.6) / e; ctx.stroke(tracesCourbes[i]);
+    ctx.strokeStyle = TEINTES.courbe; ctx.lineWidth = l / e; ctx.stroke(tracesCourbes[i]);
+  }
+  ctx.restore();
+  if (ecart * courbes.maitresse / courbes.equidistance > 18) altitudes();
+}
+// Altitude des courbes maîtresses, couchée sur la courbe.
+function altitudes() {
+  const posees = []; ctx.font = police(10); ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.lineJoin = "round";
+  for (const c of courbes.courbes) {
+    if (!c.m) continue;
+    const P = c.p.map(ecranLocal); let reste = 60;
+    for (let i = 1; i < P.length; i++) {
+      const [a, b] = [P[i - 1], P[i]], l = Math.hypot(b[0] - a[0], b[1] - a[1]); reste -= l; if (reste > 0) continue; reste = 320;
+      const x = (a[0] + b[0]) / 2, y = (a[1] + b[1]) / 2;
+      if (x < 0 || x > W || y < 0 || y > H || posees.some((p) => Math.hypot(p[0] - x, p[1] - y) < 60)) continue;
+      posees.push([x, y]); let g = Math.atan2(b[1] - a[1], b[0] - a[0]); if (Math.abs(g) > Math.PI / 2) g += Math.PI;
+      ctx.save(); ctx.translate(x, y); ctx.rotate(g); ctx.lineWidth = 3; ctx.strokeStyle = "rgba(255, 255, 255, .85)"; ctx.strokeText(nb(c.z), 0, 0); ctx.fillStyle = TEINTES.courbe; ctx.fillText(nb(c.z), 0, 0); ctx.restore();
+    }
+  }
+}
+function dessinerProjet() {
+  const S = plan.stations; ctx.save(); const e = repereLocal();
+  const bande = (i, j) => { ctx.beginPath(); chemin([...S.map((s) => s.q[i]), ...S.map((s) => s.q[j]).reverse()], true); ctx.fill(); };
+  // Talus : une teinte par sens, avec les barbules depuis la crête.
+  for (const [cote, pied, bord] of [[0, 0, 1], [1, 6, 5]]) {
+    for (const deblai of [true, false]) {
+      ctx.beginPath();
+      for (let i = 1; i < S.length; i++) if (S[i].deblai[cote] === deblai) chemin([S[i - 1].q[bord], S[i].q[bord], S[i].q[pied], S[i - 1].q[pied]], true);
+      ctx.fillStyle = ctx.strokeStyle = deblai ? TEINTES.deblai : TEINTES.remblai; ctx.globalAlpha = 0.85; ctx.fill(); ctx.globalAlpha = 1;
+    }
+    if (e > 1.2) {
+      ctx.beginPath(); let prochain = 0, rang = 0; const pas = Math.max(2.5, 7 / e);
+      for (const s of S) {
+        if (s.s < prochain) continue; prochain = s.s + pas; rang++;
+        const [c, f] = s.deblai[cote] ? [s.q[pied], s.q[bord]] : [s.q[bord], s.q[pied]], t = rang % 2 ? 0.95 : 0.45;
+        ctx.moveTo(c[0], c[1]); ctx.lineTo(c[0] + (f[0] - c[0]) * t, c[1] + (f[1] - c[1]) * t);
+      }
+      ctx.strokeStyle = "rgba(20, 24, 22, .6)"; ctx.lineWidth = 0.8 / e; ctx.stroke();
+    }
+  }
+  ctx.fillStyle = "#C9CDC6"; bande(1, 5);
+  ctx.fillStyle = "#6F7678"; bande(2, 4);
+  const serre = courbes.equidistance / Math.max(etat.reglages.talus_deblai, etat.reglages.talus_remblai) * e;
+  if (calques.courbes) for (const [L, l, visible] of [[plan.fines, 0.9, courbes.espacement * e > 4], [plan.fines_talus, 0.9, serre > 6], [plan.maitresses, 1.6, true]]) {
+    if (!visible) continue;
+    ctx.beginPath(); for (let i = 0; i < L.length; i += 4) { ctx.moveTo(L[i], L[i + 1]); ctx.lineTo(L[i + 2], L[i + 3]); }
+    ctx.strokeStyle = TEINTES.projet; ctx.lineWidth = l / e; ctx.stroke();
+  }
+  ctx.restore();
+}
+function dessinerAxe() {
+  const P = etat.sommets.map((s) => versEcran([s.x, s.y])); if (trace && survol) P.push(versEcran([survol.x, survol.y]));
+  ctx.lineCap = ctx.lineJoin = "round"; ctx.beginPath(); chemin(P);
+  ctx.strokeStyle = "rgba(0, 0, 0, .45)"; ctx.lineWidth = 2.6; ctx.stroke(); ctx.strokeStyle = "#FFF"; ctx.lineWidth = 1.1; ctx.stroke();
+  if (plan) {
+    ctx.beginPath(); chemin(plan.axe.map(ecranLocal)); ctx.strokeStyle = "#FFF"; ctx.lineWidth = complet() ? 1.6 : 4; ctx.setLineDash(complet() ? [14, 5, 3, 5] : []); ctx.stroke(); ctx.setLineDash([]);
+  }
+  if (choix && choix.type === "cote" && complet()) {
+    const R = plan.pentes.filter((p) => p.cote === choix.i), a = R[0].s0, b = R.at(-1).s1, L = [surAxe(a).p, ...plan.stations.filter((s) => s.s > a && s.s < b).map((s) => s.q[3]), surAxe(b).p];
+    ctx.beginPath(); chemin(L.map(ecranLocal)); ctx.strokeStyle = TEINTES.accent; ctx.lineWidth = 4; ctx.stroke();
+  }
+  etiquettes = [];
+  if (complet()) {
+    // Une étiquette par pente ; trop serrées, une seule par alignement, avec sa pente moyenne.
+    const e = 1 / (repere.k * parPixel());
+    for (let i = 0, S = plan.pentes; i < S.length;) {
+      const c = S.filter((p) => p.cote === S[i].cote), a = c[0], b = c.at(-1); i += c.length;
+      if (c.every((p) => (p.s1 - p.s0) * e > 84)) c.forEach(etiquetterPente);
+      else if ((b.s1 - a.s0) * e > 64) etiquetterPente({ ...a, s1: b.s1, p: c.reduce((s, p) => s + p.p * (p.s1 - p.s0), 0) / (b.s1 - a.s0), forte: c.some((p) => p.forte) });
+    }
+    if (curseur !== null) {
+      const c = surAxe(curseur), n = [Math.sin(c.d), -Math.cos(c.d)], t = plan.stations.reduce((m, s) => (Math.abs(s.s - curseur) < Math.abs(m.s - curseur) ? s : m));
+      ctx.beginPath(); chemin([t.q[0], t.q[6]].map(ecranLocal)); ctx.strokeStyle = "#FFF"; ctx.lineWidth = 5; ctx.stroke(); ctx.strokeStyle = TEINTES.accent; ctx.lineWidth = 2.5; ctx.stroke();
+    }
+  }
+  P.forEach((s, i) => {
+    const r = plan && plan.raccords[i], pris = choix && choix.type === "sommet" && choix.i === i;
+    if (r && r.r > 0 && !trace && poigneeVisible(i)) {
+      const a = poigneeRayon(i); ctx.beginPath(); ctx.rect(a[0] - 4.5, a[1] - 4.5, 9, 9); ctx.fillStyle = "#FFF"; ctx.fill(); ctx.strokeStyle = r.court ? TEINTES.alerte : "#171C1A"; ctx.lineWidth = 2; ctx.stroke();
+      { const v = [s[0] - a[0], s[1] - a[1]], l = Math.hypot(...v) || 1; ecrire(`R ${nb(r.r)}`, [s[0] + v[0] / l * 22, s[1] + v[1] / l * 20], r.court ? TEINTES.alerte : "#171C1A"); }
+    }
+    ctx.beginPath(); ctx.arc(s[0], s[1], 7, 0, 2 * Math.PI); ctx.fillStyle = pris ? TEINTES.accent : "#FFF"; ctx.fill(); ctx.strokeStyle = pris ? "#FFF" : "#171C1A"; ctx.lineWidth = 2; ctx.stroke();
+  });
+}
+function ecrire(t, [x, y], couleur) {
+  ctx.font = police(12); ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.lineJoin = "round"; ctx.lineWidth = 4; ctx.strokeStyle = "rgba(255, 255, 255, .9)"; ctx.strokeText(t, x, y); ctx.fillStyle = couleur; ctx.fillText(t, x, y);
+}
+// Poignée du rayon : au milieu de l'arc, ou un peu plus loin sur la bissectrice quand l'arc touche presque le sommet.
+function bissectrice(i) {
+  const [a, s, b] = [-1, 0, 1].map((d) => versEcran([etat.sommets[i + d].x, etat.sommets[i + d].y])), u = [a, b].map((p) => { const l = dist(p, s) || 1; return [(p[0] - s[0]) / l, (p[1] - s[1]) / l]; });
+  const m = [u[0][0] + u[1][0], u[0][1] + u[1][1]], l = Math.hypot(...m) || 1, phi = Math.PI - Math.acos(Math.max(-1, Math.min(1, u[0][0] * u[1][0] + u[0][1] * u[1][1])));
+  const f = (1 / Math.cos(phi / 2) - 1) / (parPixel() * repere.k); // pixels par mètre de rayon
+  return { s, m: [m[0] / l, m[1] / l], f, d: Math.max(26, plan.raccords[i].r * f), visible: Math.min(dist(a, s), dist(b, s)) > 60 };
+}
+const poigneeVisible = (i) => i < etat.sommets.length - 1 && bissectrice(i).visible;
+function poigneeRayon(i) { const { s, m, d } = bissectrice(i); return [s[0] + m[0] * d, s[1] + m[1] * d]; }
+// Pente posée sur l'axe, avec une flèche vers l'aval. Bleue si elle est imposée.
+function etiquetterPente(p) {
+  const c = surAxe((p.s0 + p.s1) / 2), [x, y] = ecranLocal(c.p), t = nb(Math.abs(100 * p.p), 1) + " %";
+  ctx.font = police(12); const l = ctx.measureText(t).width + 34, pris = choix && choix.type === "cote" && choix.i === p.cote, plein = p.impose || pris;
+  ctx.beginPath(); ctx.roundRect(x - l / 2, y - 12, l, 24, 7); ctx.fillStyle = p.forte ? TEINTES.alerte : plein ? TEINTES.accent : "#FFF"; ctx.fill(); ctx.strokeStyle = "rgba(17, 22, 20, .35)"; ctx.lineWidth = 1; ctx.stroke();
+  const encre = p.forte || plein ? "#FFF" : "#171C1A"; ctx.save(); ctx.translate(x - l / 2 + 15, y); ctx.rotate(-c.d + (p.p > 0 ? Math.PI : 0));
+  ctx.beginPath(); ctx.moveTo(-6, 0); ctx.lineTo(6, 0); ctx.moveTo(2, -4); ctx.lineTo(6, 0); ctx.lineTo(2, 4); ctx.strokeStyle = encre; ctx.lineWidth = 1.6; ctx.stroke(); ctx.restore();
+  ctx.textAlign = "left"; ctx.textBaseline = "middle"; ctx.fillStyle = encre; ctx.fillText(t, x - l / 2 + 26, y + 0.5);
+  etiquettes.push({ x, y, l, cote: p.cote });
+}

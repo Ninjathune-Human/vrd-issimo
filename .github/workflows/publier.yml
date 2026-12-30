@@ -1,0 +1,48 @@
+# Teste et compile le moteur, puis publie la page sur GitHub Pages.
+# Le tag `deploye` suit le commit publié.
+name: Compiler et publier
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publier-${{ github.ref }}
+
+jobs:
+  compiler:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup target add wasm32-unknown-unknown
+      - run: cargo test --release
+      - run: ./build.sh
+      - uses: actions/upload-pages-artifact@v5
+        if: github.ref == 'refs/heads/main'
+        with:
+          path: dist
+
+  publier:
+    if: github.ref == 'refs/heads/main'
+    needs: compiler
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploiement.outputs.page_url }}
+    steps:
+      - id: deploiement
+        uses: actions/deploy-pages@v5
+      - uses: actions/checkout@v4
+      - name: Déplacer le tag deploye sur le commit publié
+        run: |
+          git tag -f deploye "$GITHUB_SHA"
+          git push -f origin deploye
