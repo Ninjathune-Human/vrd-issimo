@@ -1,7 +1,7 @@
 //! Projet complet : axe, ligne rouge équilibrée, profils en travers, volumes, courbes de niveau modifiées.
 
 use crate::axe::{tangente, Axe, Point, Sommet};
-use crate::long::{altitude, SommetLong};
+use crate::long::{altitude, cercle, SommetLong};
 use crate::relief::{Relief, P2};
 use crate::travers::{entree_en_terre, surfaces, Cote, Surfaces, P};
 use serde::{Deserialize, Serialize};
@@ -27,6 +27,8 @@ pub struct SommetProjet {
     pub z: Option<f64>,
     /// Pente imposée de l'alignement qui part de ce sommet (m/m).
     pub p: Option<f64>,
+    /// Rayon du raccordement en long ; absent : selon la vitesse.
+    pub rv: Option<f64>,
 }
 
 #[derive(Deserialize, Clone, Copy, Debug, Default, PartialEq)]
@@ -63,11 +65,17 @@ pub struct Reglages {
     /// Pente à l'axe dans un lacet ; absente : la pente maximale est tenue au bord intérieur.
     #[serde(default)]
     pub pente_lacet: Option<f64>,
-    /// Relief difficile seulement : route sujette à la neige ou au verglas, vitesse pratiquée (km/h), croisement en lacet.
-    #[serde(default)]
-    pub neige: bool,
+    /// Vitesse de circulation (km/h) : elle donne la distance d'arrêt, donc les rayons en long.
     #[serde(default = "vitesse_usuelle")]
     pub vitesse: f64,
+    /// Rayons en long, saillant et rentrant ; absents : selon la vitesse.
+    #[serde(default)]
+    pub saillant: Option<f64>,
+    #[serde(default)]
+    pub rentrant: Option<f64>,
+    /// Relief difficile seulement : route sujette à la neige ou au verglas, croisement en lacet.
+    #[serde(default)]
+    pub neige: bool,
     #[serde(default)]
     pub lacets: Lacets,
 }
@@ -108,6 +116,7 @@ pub struct Passage {
     /// Altitude imposée, et pente imposée de la section qui en part (m/m).
     pub z: Option<f64>,
     pub p: Option<f64>,
+    pub rv: Option<f64>,
 }
 
 /// Talus : hauteur sur base, et nom de l'ouvrage s'il s'agit d'un mur (hauteur 1000 pour base 1, jamais vertical).
@@ -141,34 +150,45 @@ pub struct Norme {
     pub pente: f64,
     pub saillant: f64,
     pub rentrant: f64,
+    /// Distance d'arrêt (m).
+    pub arret: f64,
     /// Longueur des pentes choisies par le calcul.
     pub pas_long: f64,
 }
 
 impl Reglages {
-    /// R1, R2 : ARP 2022, tableaux 10 à 12. Montagne (relief difficile) : ARP 2022, chapitre 6 ; le guide n'y donne pas de
-    /// rayon en long, ils viennent de la vitesse. Desserte : valeurs usuelles ; 11 m à l'intérieur, comme une voie engins
+    /// R1, R2 : ARP 2022, tableaux 10 à 12. Montagne (relief difficile) : ARP 2022, chapitre 6. Desserte : valeurs usuelles ; 11 m à l'intérieur, comme une voie engins
     /// (arrêté du 25 juin 1980). Les rayons intérieurs s'entendent surlargeur comprise.
     pub fn norme(&self) -> Norme {
-        let n = |r_min: f64, r_conseil: f64, rdn, pente, saillant, rentrant, pas_long| {
+        let n = |r_min: f64, r_conseil: f64, rdn, pente, pas_long| {
+            let (arret, saillant, rentrant) = self.rayons_en_long();
             let r_min = self.r_min.unwrap_or(r_min).max(self.chaussee / 2.0 + 2.0);
-            Norme { r_min, r_conseil: r_conseil.max(r_min), rdn, pente: self.pente_max.unwrap_or(pente), saillant, rentrant, pas_long }
+            Norme { r_min, r_conseil: r_conseil.max(r_min), rdn, pente: self.pente_max.unwrap_or(pente), saillant, rentrant, arret, pas_long }
         };
         let axe = |interieur: f64| (interieur + self.chaussee / 2.0 + self.surlargeur_interieure(interieur)).ceil();
         match self.voie {
-            TypeVoie::Desserte => n(axe(11.0), 30.0, 0.0, 0.12, 300.0, 300.0, 60.0),
+            TypeVoie::Desserte => n(axe(11.0), 30.0, 0.0, 0.12, 60.0),
             TypeVoie::Montagne => {
                 let interieur = match self.lacets { Lacets::Partage => 6.5, Lacets::Semi => 11.0, Lacets::Autocar => 13.5 };
-                let v = self.vitesse / 3.6;
-                // Saillant : voir un obstacle de 0,50 m à la distance d'arrêt en courbe. Rentrant : 0,5 m/s² d'accélération verticale.
-                let arret = 1.8 * v + 1.2 * v * v / (2.0 * 9.81 * 0.46);
-                let saillant = arret * arret / (2.0 * (1.1f64.sqrt() + 0.5f64.sqrt()).powi(2));
-                let dizaine = |r: f64| (r / 10.0).ceil() * 10.0;
-                n(axe(interieur), 30.0, 400.0, if self.neige { 0.08 } else { 0.10 }, dizaine(saillant), dizaine(v * v / 0.5), 60.0)
+                n(axe(interieur), 30.0, 400.0, if self.neige { 0.08 } else { 0.10 }, 60.0)
             }
-            TypeVoie::R2 => n(125.0, 200.0, 400.0, 0.07, 1300.0, 1300.0, 150.0),
-            TypeVoie::R1 => n(240.0, 400.0, 400.0, 0.06, 3100.0, 2100.0, 250.0),
+            TypeVoie::R2 => n(125.0, 200.0, 400.0, 0.07, 150.0),
+            TypeVoie::R1 => n(240.0, 400.0, 400.0, 0.06, 250.0),
         }
+    }
+
+    /// Distance d'arrêt, rayon saillant et rayon rentrant pour la vitesse de circulation.
+    /// Arrêt : guide de visibilité du Cerema (2018), en courbe et en palier. Saillant : l'oeil à 1,10 m voit à cette distance un
+    /// obstacle de 0,50 m. Rentrant : 0,3 m/s² d'accélération verticale, 0,5 toléré en relief difficile et en desserte.
+    /// À 70 et 90 km/h, ce sont les minimums de l'ARP 2022, tableau 12 : 1 300 et 1 300 m, 3 100 et 2 100 m.
+    fn rayons_en_long(&self) -> (f64, f64, f64) {
+        let v = self.vitesse / 3.6;
+        let frein = if self.vitesse <= 50.0 { 0.46 } else if self.vitesse <= 70.0 { 0.44 } else { 0.41 };
+        let arret = 1.8 * v + 1.2 * v * v / (2.0 * 9.81 * frein);
+        let confort = if matches!(self.voie, TypeVoie::Montagne | TypeVoie::Desserte) { 0.5 } else { 0.3 };
+        let rond = |r: f64| { let pas = if r > 1000.0 { 100.0 } else { 10.0 }; (r / pas).ceil() * pas };
+        let saillant = rond(arret * arret / (2.0 * (1.1f64.sqrt() + 0.5f64.sqrt()).powi(2)));
+        (arret, self.saillant.unwrap_or(saillant), self.rentrant.unwrap_or(rond(v * v / confort)))
     }
 
     /// Surlargeur pour un rayon de rive intérieure. Desserte : S = 15 / R sous 50 m (voie engins). Relief difficile : voies de
@@ -242,7 +262,9 @@ pub struct Raccord {
 pub struct Pente { pub sommet: Option<usize>, pub passage: Option<usize>, pub s0: f64, pub s1: f64, pub p: f64, pub impose: bool, pub forte: bool, #[serde(skip)] max: f64 }
 
 #[derive(Serialize, Clone, Debug)]
-pub struct Noeud { pub s: f64, pub z: f64, pub r: f64, /// Sommet du polygone d'axe, sinon point intermédiaire.
+pub struct Noeud { pub s: f64, /// Altitude de la route, puis du croisement des deux pentes.
+    pub z: f64, pub zs: f64, /// Cercle de raccordement : rayon, minimum à respecter, et points de tangence.
+    pub r: f64, pub min: f64, pub de: f64, pub a: f64, /// Sommet du polygone d'axe, sinon point intermédiaire.
     pub sommet: Option<usize>, pub passage: Option<usize> }
 
 /// Profil tabulé.
@@ -299,6 +321,10 @@ pub struct Plan {
     /// Rayon minimal du type de voie.
     pub r_min: f64,
     pub pente_max: f64,
+    /// Distance d'arrêt et rayons en long, selon la vitesse.
+    pub arret: f64,
+    pub saillant: f64,
+    pub rentrant: f64,
     /// Pente limite à l'axe du premier lacet.
     pub pente_lacet: Option<f64>,
     pub axe: Vec<P2>,
@@ -644,7 +670,7 @@ fn lire_profils(axe: &Axe, virages: &[Virage], relief: &Relief, d: &Demande, sec
 // ---------------------------------------------------------------- ligne rouge
 
 /// Point tenu de la ligne rouge : virage ou point de passage.
-struct Tenu { s: f64, demi: f64, max: f64, z: Option<f64>, p: Option<f64>, sommet: Option<usize>, passage: Option<usize>, /// Sommet qui porte la pente de la suite.
+struct Tenu { s: f64, demi: f64, max: f64, z: Option<f64>, p: Option<f64>, rv: Option<f64>, sommet: Option<usize>, passage: Option<usize>, /// Sommet qui porte la pente de la suite.
     dernier: Option<usize> }
 
 fn pente_lacet(r: &Raccord, g: &Reglages, n: &Norme) -> f64 {
@@ -662,7 +688,7 @@ fn tenus(raccords: &[Raccord], passages: &[f64], d: &Demande, n: &Norme, bouts: 
         let dernier = membres().next_back();
         Tenu {
             s: r.s, demi: r.demi, max: if r.lacet { pente_lacet(r, g, n) } else { n.pente }, z: membres().find_map(|j| p[j].z).or(bout),
-            p: dernier.and_then(|j| p[j].p), sommet: Some(i), passage: None, dernier,
+            p: dernier.and_then(|j| p[j].p), rv: membres().find_map(|j| p[j].rv), sommet: Some(i), passage: None, dernier,
         }
     }).collect();
     for (i, s) in passages.iter().enumerate() {
@@ -670,8 +696,9 @@ fn tenus(raccords: &[Raccord], passages: &[f64], d: &Demande, n: &Norme, bouts: 
         if let Some(t) = out.iter_mut().find(|t| (t.s - s).abs() < 1.0) {
             t.z = q.z.or(t.z);
             t.p = q.p.or(t.p);
+            t.rv = q.rv.or(t.rv);
             t.passage = t.passage.or(Some(i));
-        } else { out.push(Tenu { s: *s, demi: 0.0, max: n.pente, z: q.z, p: q.p, sommet: None, passage: Some(i), dernier: None }); }
+        } else { out.push(Tenu { s: *s, demi: 0.0, max: n.pente, z: q.z, p: q.p, rv: q.rv, sommet: None, passage: Some(i), dernier: None }); }
     }
     out.sort_by(|a, b| a.s.total_cmp(&b.s));
     out
@@ -679,10 +706,11 @@ fn tenus(raccords: &[Raccord], passages: &[f64], d: &Demande, n: &Norme, bouts: 
 
 /// Points de la ligne rouge : points tenus, bouts des lacets, et points intermédiaires sur les longues sections libres.
 /// Par tronçon : point tenu dont il part, et pente limite, prise au bord interne dans un lacet.
-struct Ossature { s: Vec<f64>, tenu: Vec<Option<usize>>, origine: Vec<usize>, max: Vec<f64> }
+struct Ossature { s: Vec<f64>, /// Rayon saisi, sinon ceux de la norme.
+    rv: Vec<Option<f64>>, tenu: Vec<Option<usize>>, origine: Vec<usize>, max: Vec<f64> }
 
 fn ossature(t: &[Tenu], n: &Norme) -> Ossature {
-    let mut o = Ossature { s: vec![0.0], tenu: vec![Some(0)], origine: Vec::new(), max: Vec::new() };
+    let mut o = Ossature { s: vec![0.0], rv: Vec::new(), tenu: vec![Some(0)], origine: Vec::new(), max: Vec::new() };
     for i in 0..t.len() - 1 {
         let (a, b) = (&t[i], &t[i + 1]);
         let (mut s0, mut s1) = (a.s + a.demi, b.s - b.demi);
@@ -694,12 +722,20 @@ fn ossature(t: &[Tenu], n: &Norme) -> Ossature {
         if s1 < b.s { poser(b.s, b.max); }
         *o.tenu.last_mut().unwrap() = Some(i + 1);
     }
+    o.rv = o.tenu.iter().map(|m| m.and_then(|m| t[m].rv)).collect();
     o
 }
 
+impl Ossature {
+    /// Rayon voulu au point `i` pour un changement de pente `dp`.
+    fn rayon(&self, i: usize, dp: f64, n: &Norme) -> f64 { self.rv[i].unwrap_or(if dp < 0.0 { n.saillant } else { n.rentrant }) }
+}
+
 /// Altitudes qui suivent au plus près le terrain relevé de `h`, sous les contraintes : moindres carrés pondérés.
-fn ligne_rouge(o: &Ossature, t: &[Tenu], profils: &[Profil], h: f64) -> Vec<f64> {
-    const FERME: f64 = 1e8;
+/// Ce sont celles des croisements de pentes ; `fleche` est l'écart de la route à chacun d'eux, dû au cercle.
+fn ligne_rouge(o: &Ossature, t: &[Tenu], profils: &[Profil], h: f64, norme: &Norme, fleche: &[f64]) -> Vec<f64> {
+    const FERME: f64 = 1e10;
+    const LIMITE: f64 = 1e6;
     let n = o.s.len();
     let mut base = vec![0.0; n * (n + 1)];
     let ajouter = |m: &mut Vec<f64>, termes: &[(usize, f64)], cible: f64, poids: f64| {
@@ -723,60 +759,94 @@ fn ligne_rouge(o: &Ossature, t: &[Tenu], profils: &[Profil], h: f64) -> Vec<f64>
         ajouter(&mut base, &[(j - 1, a), (j, -a - b), (j + 1, b)], 0.0, 300.0 * (l(j - 1) + l(j)));
     }
     for (j, i) in o.tenu.iter().enumerate() {
-        if let Some(z) = i.and_then(|i| t[i].z) { ajouter(&mut base, &[(j, 1.0)], z - z0, FERME); }
+        if let Some(z) = i.and_then(|i| t[i].z) { ajouter(&mut base, &[(j, 1.0)], z - fleche[j] - z0, FERME); }
     }
     let impose = |j: usize| t[o.origine[j]].p;
     for j in 0..n - 1 {
         if let Some(v) = impose(j) { ajouter(&mut base, &[(j, -1.0), (j + 1, 1.0)], v * l(j), FERME); }
     }
-    // Une pente trop forte est rappelée à la limite ; elle se libère dès que le reste du profil la fait redescendre.
-    let mut active = vec![0i8; n - 1];
+    // Limites, une par ligne « somme des termes ≤ seuil » : pente maximale dans les deux sens, et place de deux cercles sur chaque
+    // tronçon, pour chaque combinaison de saillants et de rentrants.
+    let mut limites: Vec<(Vec<(usize, f64)>, f64)> = Vec::new();
+    let mut limiter = |termes: Vec<(usize, f64)>, seuil: f64| {
+        let e = termes.iter().map(|q| q.1.abs()).fold(0.0, f64::max);
+        limites.push((termes.into_iter().map(|(i, a)| (i, a / e)).collect(), seuil / e));
+    };
+    // Demi-longueur du cercle au point `i`, en fonction des altitudes voisines.
+    let demi = |i: usize, sens: f64| {
+        let (k, a, b) = (sens * o.rayon(i, sens, norme) / 2.0, 1.0 / l(i - 1), 1.0 / l(i));
+        [(i - 1, k * a), (i, -k * (a + b)), (i + 1, k * b)]
+    };
+    for j in 0..n - 1 {
+        if impose(j).is_none() { for sens in [-1.0, 1.0] { limiter(vec![(j, -sens), (j + 1, sens)], o.max[j] * l(j)); } }
+        let bouts: Vec<usize> = [j, j + 1].into_iter().filter(|i| *i > 0 && *i < n - 1).collect();
+        for combinaison in 0..if bouts.is_empty() { 0 } else { 1 << bouts.len() } {
+            limiter(bouts.iter().enumerate().flat_map(|(k, i)| demi(*i, if combinaison >> k & 1 == 0 { 1.0 } else { -1.0 })).collect(), PLACE * l(j));
+        }
+    }
+    // Moindres carrés plus carré des dépassements : une fonction convexe, minimisée par Newton avec recherche linéaire.
+    let depasse = |z: &[f64], (termes, seuil): &(Vec<(usize, f64)>, f64)| termes.iter().map(|(i, a)| a * z[*i]).sum::<f64>() - seuil;
     let mut z = resoudre(base.clone(), n);
-    for _ in 0..40 {
-        let nouvelle: Vec<i8> = (0..n - 1).map(|j| {
-            let v = (z[j + 1] - z[j]) / l(j);
-            if impose(j).is_some() || v.abs() <= o.max[j] { 0 } else if v > 0.0 { 1 } else { -1 }
-        }).collect();
-        if nouvelle == active { break; }
-        active = nouvelle;
+    for _ in 0..60 {
         let mut m = base.clone();
-        for j in (0..n - 1).filter(|j| active[*j] != 0) { ajouter(&mut m, &[(j, -1.0), (j + 1, 1.0)], active[j] as f64 * o.max[j] * l(j), FERME / 100.0); }
-        z = resoudre(m, n);
+        for q in limites.iter().filter(|q| depasse(&z, q) > 0.0) { ajouter(&mut m, &q.0, q.1, LIMITE); }
+        let suite = resoudre(m, n);
+        let d: Vec<f64> = suite.iter().zip(&z).map(|(a, b)| a - b).collect();
+        // Dérivée le long du pas : négative au départ, croissante.
+        let derivee = |t: f64| {
+            let y: Vec<f64> = z.iter().zip(&d).map(|(z, d)| z + t * d).collect();
+            let libre: f64 = (0..n).map(|i| d[i] * ((i.saturating_sub(BANDE)..(i + BANDE + 1).min(n)).map(|j| base[i * (n + 1) + j] * y[j]).sum::<f64>() - base[i * (n + 1) + n])).sum();
+            libre + limites.iter().map(|q| LIMITE * depasse(&y, q).max(0.0) * q.0.iter().map(|(i, a)| a * d[*i]).sum::<f64>()).sum::<f64>()
+        };
+        let mut pas = 1.0;
+        if derivee(1.0) > 0.0 {
+            let (mut bas, mut haut) = (0.0, 1.0);
+            for _ in 0..30 { let t = (bas + haut) / 2.0; if derivee(t) > 0.0 { haut = t; } else { bas = t; } }
+            pas = bas;
+        }
+        for (z, d) in z.iter_mut().zip(&d) { *z += pas * d; }
+        if d.iter().all(|d| d.abs() < 1e-5) { break; }
     }
     z.into_iter().map(|v| v + z0).collect()
 }
 
-/// Système linéaire `n` × `n + 1`, pivot de Gauss partiel.
+/// Demi-largeur de bande du système : une équation ne relie que des points à trois rangs au plus.
+const BANDE: usize = 3;
+
+/// Système linéaire `n` × `n + 1`, symétrique, défini positif et à bande.
 fn resoudre(mut m: Vec<f64>, n: usize) -> Vec<f64> {
     let w = n + 1;
     for c in 0..n {
-        let pivot = (c..n).max_by(|a, b| m[a * w + c].abs().total_cmp(&m[b * w + c].abs())).unwrap_or(c);
-        if pivot != c { for j in 0..w { m.swap(c * w + j, pivot * w + j); } }
-        let d = m[c * w + c];
-        for i in c + 1..n {
-            let f = m[i * w + c] / d;
-            if f != 0.0 { for j in c..w { m[i * w + j] -= f * m[c * w + j]; } }
+        let fin = (c + BANDE).min(n - 1);
+        for i in c + 1..=fin {
+            let f = m[i * w + c] / m[c * w + c];
+            if f != 0.0 { for j in (c..=fin).chain([n]) { m[i * w + j] -= f * m[c * w + j]; } }
         }
     }
     let mut z = vec![0.0; n];
     for i in (0..n).rev() {
-        z[i] = (m[i * w + n] - (i + 1..n).map(|j| m[i * w + j] * z[j]).sum::<f64>()) / m[i * w + i];
+        z[i] = (m[i * w + n] - (i + 1..=(i + BANDE).min(n - 1)).map(|j| m[i * w + j] * z[j]).sum::<f64>()) / m[i * w + i];
     }
     z
 }
 
-/// Raccordements paraboliques : le rayon du type de voie, réduit si la place manque.
-fn paraboles(o: &Ossature, z: &[f64], n: &Norme) -> Vec<SommetLong> {
+/// Part d'un tronçon que ses deux cercles peuvent occuper.
+const PLACE: f64 = 0.97;
+
+/// Raccordements circulaires au rayon voulu. Il n'est réduit que si des altitudes ou des pentes imposées ne lui laissent pas la place.
+fn raccorder(o: &Ossature, z: &[f64], n: &Norme) -> Vec<SommetLong> {
     let pente = |i: usize| (z[i + 1] - z[i]) / (o.s[i + 1] - o.s[i]);
-    (0..z.len()).map(|i| {
-        let mut r = 0.0;
-        if i > 0 && i + 1 < z.len() {
-            let dp = pente(i) - pente(i - 1);
-            let place = 0.96 * (o.s[i] - o.s[i - 1]).min(o.s[i + 1] - o.s[i]);
-            if dp.abs() > 1e-6 { r = (if dp < 0.0 { n.saillant } else { n.rentrant }).min(place / dp.abs()); }
-        }
-        SommetLong { s: o.s[i], z: z[i], r }
-    }).collect()
+    let mut pl: Vec<SommetLong> = (0..z.len()).map(|i| {
+        let dp = if i > 0 && i + 1 < z.len() { pente(i) - pente(i - 1) } else { 0.0 };
+        SommetLong { s: o.s[i], z: z[i], r: if dp.abs() > 1e-6 { o.rayon(i, dp, n) } else { 0.0 } }
+    }).collect();
+    let c: Vec<_> = (0..pl.len()).map(|i| cercle(&pl, i)).collect();
+    let serre: Vec<f64> = (0..pl.len() - 1).map(|i| {
+        let pris = c[i].map_or(0.0, |c| c.a - o.s[i]) + c[i + 1].map_or(0.0, |c| o.s[i + 1] - c.de);
+        ((PLACE + 0.01) * (o.s[i + 1] - o.s[i]) / pris.max(1e-9)).min(1.0)
+    }).collect();
+    for i in 1..pl.len() - 1 { pl[i].r *= serre[i - 1].min(serre[i]); }
+    pl
 }
 
 // ---------------------------------------------------------------- profils en travers
@@ -848,7 +918,7 @@ pub fn etudier(d: &Demande, relief: &Relief) -> Option<(Plan, Option<Etude>)> {
     let norme = g.norme();
     let (axe, raccords) = batir_axe(&d.sommets, g)?;
     let pente_lacet = raccords.iter().find(|r| r.lacet).map(|r| pente_lacet(r, g, &norme));
-    let mut plan = Plan { longueur: axe.longueur(), pente_lacet, r_min: norme.r_min, pente_max: norme.pente, raccords, ..Default::default() };
+    let mut plan = Plan { longueur: axe.longueur(), pente_lacet, r_min: norme.r_min, pente_max: norme.pente, arret: norme.arret, saillant: norme.saillant, rentrant: norme.rentrant, raccords, ..Default::default() };
     plan.axe = abscisses(&axe, &[]).into_iter().map(|s| { let q = axe.en(s); [au_cm(q.x), au_cm(q.y)] }).collect();
     let virages = virages(&axe, &plan.raccords, g);
     let au_droit = |q: P2| axe.projeter(Point { x: q[0], y: q[1] }).0;
@@ -863,8 +933,16 @@ pub fn etudier(d: &Demande, relief: &Relief) -> Option<(Plan, Option<Etude>)> {
     let tenus = tenus(&plan.raccords, &plan.passages, d, &norme, [profils[0].z_tn, profils[profils.len() - 1].z_tn]);
     let o = ossature(&tenus, &norme);
     let essai = |h: f64| {
-        let z = ligne_rouge(&o, &tenus, &profils, h);
-        let pl = paraboles(&o, &z, &norme);
+        // Une altitude imposée est celle de la route : le croisement des pentes s'en écarte de la flèche du cercle.
+        let mut fleche = vec![0.0; o.s.len()];
+        let mut pl = Vec::new();
+        for _ in 0..12 {
+            pl = raccorder(&o, &ligne_rouge(&o, &tenus, &profils, h, &norme, &fleche), &norme);
+            let suite: Vec<f64> = pl.iter().zip(&o.tenu).map(|(q, m)| if m.is_some_and(|m| tenus[m].z.is_some()) { altitude(&pl, q.s).0 - q.z } else { 0.0 }).collect();
+            let ecart = suite.iter().zip(&fleche).map(|(a, b)| (a - b).abs()).fold(0.0, f64::max);
+            fleche = suite;
+            if ecart < 5e-4 { break; }
+        }
         let cotes: Vec<(f64, f64)> = profils.iter().map(|q| altitude(&pl, q.s)).collect();
         let v = volumes(&profils, &cotes, g);
         (pl, cotes, v)
@@ -877,13 +955,16 @@ pub fn etudier(d: &Demande, relief: &Relief) -> Option<(Plan, Option<Etude>)> {
         sommet: if tenus[o.origine[i]].passage.is_some_and(|q| d.passages[q].p.is_some()) { None } else { tenus[o.origine[i]].dernier }, passage: tenus[o.origine[i]].passage, s0: pl[i].s, s1: pl[i + 1].s, p: pente(i),
         impose: tenus[o.origine[i]].p.is_some(), forte: pente(i).abs() > o.max[i] + 1e-3, max: o.max[i],
     }).collect();
-    plan.noeuds = pl.iter().zip(&o.tenu).map(|(q, m)| Noeud { s: q.s, z: q.z, r: q.r, sommet: m.and_then(|m| tenus[m].sommet), passage: m.and_then(|m| tenus[m].passage) }).collect();
+    plan.noeuds = pl.iter().zip(&o.tenu).enumerate().map(|(i, (q, m))| { let c = cercle(&pl, i); Noeud {
+        s: q.s, z: altitude(&pl, q.s).0, zs: q.z, r: q.r, min: if i > 0 && i + 1 < pl.len() { if pente(i) < pente(i - 1) { norme.saillant } else { norme.rentrant } } else { 0.0 },
+        de: c.map_or(q.s, |c| c.de), a: c.map_or(q.s, |c| c.a), sommet: m.and_then(|m| tenus[m].sommet), passage: m.and_then(|m| tenus[m].passage),
+    } }).collect();
     for (i, q) in plan.pentes.iter().enumerate() {
         if let Some(v) = tenus[o.origine[i]].p.filter(|v| (v - q.p).abs() > 5e-4) {
             plan.alertes.push(Alerte { s: (q.s0 + q.s1) / 2.0, texte: format!("Pente de {:.1} % incompatible avec les altitudes imposées", 100.0 * v).replace('.', ",") });
         }
     }
-    alerter(&mut plan, &norme);
+    alerter(&mut plan);
 
     let mut cumul = (0.0, 0.0);
     let mut avant: Option<(f64, Surfaces)> = None;
@@ -965,7 +1046,7 @@ fn equilibrer<A, B>(essai: impl Fn(f64) -> (A, B, Volumes)) -> (A, B, Volumes) {
     dernier
 }
 
-fn alerter(plan: &mut Plan, n: &Norme) {
+fn alerter(plan: &mut Plan) {
     let virgule = |t: String| t.replace('.', ",");
     let mut a = std::mem::take(&mut plan.alertes);
     for (_, r) in plan.raccords.iter().enumerate().filter(|(i, r)| r.meneur == *i) {
@@ -978,7 +1059,7 @@ fn alerter(plan: &mut Plan, n: &Norme) {
     }
     for i in 1..plan.noeuds.len() - 1 {
         let (q, dp) = (&plan.noeuds[i], plan.pentes[i].p - plan.pentes[i - 1].p);
-        let (nom, min) = if dp < 0.0 { ("saillant", n.saillant) } else { ("rentrant", n.rentrant) };
+        let (nom, min) = (if dp < 0.0 { "saillant" } else { "rentrant" }, q.min);
         if dp.abs() > 5e-3 && q.r < 0.99 * min { a.push(Alerte { s: q.s, texte: format!("Rayon {nom} de {:.0} m, minimum {min:.0} m", q.r) }); }
     }
     plan.alertes = a;

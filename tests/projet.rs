@@ -7,7 +7,7 @@ fn relief(f: impl Fn(f64, f64) -> f64) -> Relief {
     Relief { o: [-100.0, -200.0], pas: [1.0, 1.0], nx, z }
 }
 fn reglages() -> Reglages {
-    Reglages { voie: TypeVoie::Desserte, chaussee: 6.0, accotement: 1.0, devers: 0.025, talus_deblai: 1.0, talus_remblai: 2.0 / 3.0, structure: 0.4, decapage: 0.2, reemploi: 1.0, extremites: true, nom_deblai: None, nom_remblai: None, r_min: None, pente_max: None, pente_lacet: None, neige: false, vitesse: 40.0, lacets: Lacets::Partage }
+    Reglages { voie: TypeVoie::Desserte, chaussee: 6.0, accotement: 1.0, devers: 0.025, talus_deblai: 1.0, talus_remblai: 2.0 / 3.0, structure: 0.4, decapage: 0.2, reemploi: 1.0, extremites: true, nom_deblai: None, nom_remblai: None, r_min: None, pente_max: None, pente_lacet: None, neige: false, vitesse: 40.0, lacets: Lacets::Partage, ..Default::default() }
 }
 fn sommet(x: f64, y: f64) -> SommetProjet { SommetProjet { x, y, ..Default::default() } }
 fn demande(sommets: Vec<SommetProjet>) -> Demande { Demande { sommets, reglages: reglages(), equidistance: 1.0, maitresse: 5.0, ..Default::default() } }
@@ -329,4 +329,58 @@ fn mur_a_un_pour_mille_sur_une_section() {
     assert!((fruit - h / 1000.0).abs() < 2e-4, "{fruit}");
     // Hors de la section et de l'autre côté, le talus courant.
     assert!(!s.mur[0] && p.stations.iter().filter(|s| s.s < 49.9 || s.s > 150.1).all(|s| !s.mur[1] && (s.q[6][1] - s.q[5][1]).abs() > 4.0));
+}
+
+#[test]
+fn rayons_en_long_de_la_vitesse() {
+    let n = |voie, vitesse| { let n = Reglages { voie, vitesse, ..reglages() }.norme(); (n.saillant, n.rentrant) };
+    // ARP 2022, tableau 12.
+    assert_eq!(n(TypeVoie::R2, 70.0), (1300.0, 1300.0));
+    assert_eq!(n(TypeVoie::R1, 90.0), (3100.0, 2100.0));
+    assert_eq!(n(TypeVoie::Montagne, 40.0), (220.0, 250.0));
+    let s = Reglages { saillant: Some(500.0), ..reglages() }.norme();
+    assert_eq!((s.saillant, s.rentrant), (500.0, 250.0));
+}
+
+#[test]
+fn cercles_au_rayon_de_la_norme() {
+    // Terrain très cassé, sommets rapprochés : les pentes s'adaptent, les rayons tiennent.
+    let r = relief(|x, y| 100.0 + 0.1 * y + 6.0 * (x / 15.0).sin() + if x > 160.0 { -8.0 } else { 0.0 });
+    for (voie, v) in [(TypeVoie::Desserte, 30.0), (TypeVoie::Montagne, 40.0), (TypeVoie::Montagne, 60.0)] {
+        let mut d = demande([0.0, 90.0, 125.0, 200.0, 300.0].iter().enumerate().map(|(i, x)| sommet(*x, 15.0 * (i % 2) as f64)).collect());
+        (d.reglages.voie, d.reglages.vitesse) = (voie, v);
+        let p = plan(&d, &r);
+        for (i, q) in p.noeuds.iter().enumerate().skip(1).take(p.noeuds.len() - 2) {
+            let dp = p.pentes[i].p - p.pentes[i - 1].p;
+            assert!(dp.abs() < 1e-5 || q.r > 0.999 * q.min, "{v} {q:?} {dp}");
+            assert!(q.a <= p.noeuds[i + 1].de + 1e-6, "{q:?}");
+        }
+        assert!(p.pentes.iter().all(|q| !q.forte), "{:?}", p.pentes);
+        assert!(!p.alertes.iter().any(|a| a.texte.contains("saillant") || a.texte.contains("rentrant")), "{:?}", p.alertes);
+    }
+}
+
+#[test]
+fn altitude_imposee_sur_la_route_et_rayon_saisi() {
+    let mut s = vec![sommet(0.0, 0.0), sommet(150.0, 0.0), sommet(300.0, 0.0)];
+    (s[1].z, s[1].rv) = (Some(108.0), Some(400.0));
+    let p = plan(&demande(s), &relief(|_, _| 100.0));
+    let n = p.noeuds.iter().find(|n| n.sommet == Some(1)).unwrap();
+    assert!((n.z - 108.0).abs() < 1e-3 && (n.r - 400.0).abs() < 1e-6 && n.zs > 108.1, "{n:?}");
+    let q = p.stations.iter().min_by(|a, b| (a.s - 150.0).abs().total_cmp(&(b.s - 150.0).abs())).unwrap();
+    assert!((q.z - 108.0).abs() < 0.02, "{q:?}");
+}
+
+#[test]
+fn pentes_tenues_malgre_une_section_bloquee() {
+    // Rampe bloquée à 4 % avant une longue descente : ni les pentes ni les rayons ne doivent céder tant qu'une solution existe.
+    let r = relief(|x, _| if x < 180.0 { 168.0 + 0.055 * x } else { 178.0 - 0.09 * (x - 180.0) });
+    for p0 in [0.0, 0.02, 0.04, 0.06] {
+        let mut d = demande(vec![sommet(0.0, 0.0), sommet(136.0, 0.0), sommet(188.0, 0.0), sommet(205.0, 0.0), sommet(400.0, 0.0)]);
+        (d.reglages.voie, d.reglages.vitesse) = (TypeVoie::Montagne, 40.0);
+        d.sommets[1].p = Some(p0);
+        let p = plan(&d, &r);
+        assert!(p.pentes.iter().all(|q| q.p.abs() < 0.1005), "{p0} {:?}", p.pentes);
+        assert!(p.noeuds.iter().all(|q| q.r < 1e-9 || q.r > 0.99 * q.min), "{p0} {:?}", p.noeuds);
+    }
 }

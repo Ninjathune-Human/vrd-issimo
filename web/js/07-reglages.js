@@ -63,6 +63,7 @@ function modifierSection(change) {
 const coteSection = (s) => (s.gauche && s.droite ? "deux" : s.gauche ? "gauche" : "droite");
 const resumerSection = (s, i) => { const [a, b] = plan.sections[i], c = { deux: "Deux côtés", gauche: "Gauche", droite: "Droite" }[coteSection(s)]; return `${c}, ${reperer(a)} à ${reperer(b)}`; };
 
+const ligneRayonLong = (n, o) => (n && n.min ? [ligneNombre({ nom: "Rayon en long", unite: "m", valeur: o.rv, auto: n.r || n.min, decimales: 0, min: 10, max: 50000, aide: `Cercle entre les deux pentes. Au moins ${nb(n.min)} m à ${etat.reglages.vitesse} km/h`, change: (v) => { if (v === undefined) delete o.rv; else o.rv = v; } })] : []);
 const fonction = () => (FONCTIONS.find((f) => f[2] === etat.reglages.chaussee && f[3] === etat.reglages.accotement) || [""])[0];
 function majReglages() {
   const corps = $("#rg-corps"), R = etat.reglages, titre = (t) => creer("h3", { textContent: t }), simple = (cle, o) => ligneNombre({ ...o, valeur: R[cle], change: (v) => { R[cle] = v; } });
@@ -75,7 +76,7 @@ function majReglages() {
       ligneNombre({ nom: "Rayon", unite: "m", valeur: s.r, auto: r ? r.r : null, decimales: 0, min: plan ? plan.r_min : 0, max: 10000, aide: plan ? `Au moins ${nb(plan.r_min)} m pour ce type de voie` : "", change: poser("r") }),
       ...(r && r.lacet ? [] : [ligneNombre({ nom: "Clothoïde", unite: "m", valeur: s.lc, auto: r ? r.lc : null, decimales: 0, min: 0, max: 1000, change: poser("lc") })]),
       ligneNombre({ nom: "Surlargeur", unite: "m", valeur: s.sl, auto: r ? r.sl : null, min: 0, max: 10, aide: "Ajoutée à la chaussée, côté intérieur du virage", change: poser("sl") }));
-    corps.append(ligneNombre({ nom: "Altitude", unite: "m", valeur: s.z, auto: n ? n.z : null, min: -10, max: 5000, change: poser("z") }), creer("div", { className: "actions" }, bouton("Supprimer le sommet", () => supprimerSommet(choix.i))));
+    corps.append(ligneNombre({ nom: "Altitude", unite: "m", valeur: s.z, auto: n ? n.z : null, min: -10, max: 5000, change: poser("z") }), ...ligneRayonLong(n, s), creer("div", { className: "actions" }, bouton("Supprimer le sommet", () => supprimerSommet(choix.i))));
   } else if (choix && !complet()) { choix = null; majReglages();
   } else if (choix && choix.type === "passage") {
     const p = etat.passages[choix.i], s = plan.passages[choix.i], q = plan.tabulation.find((t) => t.passage === choix.i), n = plan.noeuds.find((t) => t.passage === choix.i);
@@ -83,6 +84,7 @@ function majReglages() {
     corps.append(
       ligneAbscisse("Abscisse", s, (v) => { [p.x, p.y] = enPlan(v); delete p.auto; }),
       ligneNombre({ nom: "Altitude", unite: "m", valeur: p.z, auto: n ? n.z : null, min: -10, max: 5000, change: (v) => { if (v === undefined) delete p.z; else p.z = v; } }),
+      ...ligneRayonLong(n, p),
       creer("div", { className: "actions" }, bouton("Supprimer le point", () => supprimerPassage(choix.i))));
   } else if (choix && choix.type === "pente") {
     const { s0, s1, s } = choix, P = pentesDe(s0, s1), bloquee = P.length > 0 && P.every((q) => q.impose), moyenne = P.reduce((m, q) => m + q.p * (q.s1 - q.s0), 0) / P.reduce((m, q) => m + q.s1 - q.s0, 0);
@@ -106,15 +108,18 @@ function majReglages() {
   } else {
     $("#rg-titre").textContent = "Projet";
     corps.append(
-      ligneListe({ nom: "Type de voie", options: Object.entries(VOIES).map(([k, v]) => [k, v.nom]), valeur: R.voie, aide: "Relief difficile, R1 et R2 : ARP 2022. Desserte : valeurs usuelles, à vérifier avec le règlement local", change: (v) => { R.voie = v; R.chaussee = VOIES[v].chaussee; R.accotement = VOIES[v].accotement; } }),
+      ligneListe({ nom: "Type de voie", options: Object.entries(VOIES).map(([k, v]) => [k, v.nom]), valeur: R.voie, aide: "Relief difficile, R1 et R2 : ARP 2022. Desserte : valeurs usuelles, à vérifier avec le règlement local", change: (v) => { R.voie = v; R.chaussee = VOIES[v].chaussee; R.accotement = VOIES[v].accotement; R.vitesse = VOIES[v].vitesse; } }),
+      ligneListe({ nom: "Vitesse", options: VOIES[R.voie].vitesses.map((v) => [v, `${v} km/h`]), valeur: R.vitesse, aide: "Vitesse de circulation. Elle donne la distance d'arrêt, donc les rayons en long", change: (v) => { R.vitesse = +v; } }),
       ...(R.voie !== "montagne" ? [] : [
         ligneListe({ nom: "Fonctions", options: [...FONCTIONS.map((f) => [f[0], f[1]]), ...(fonction() ? [] : [["", "Sur mesure"]])], valeur: fonction(), aide: "Largeurs d'une route neuve. Faible trafic : moins de 2 000 véhicules et 100 poids lourds par jour", change: (v) => { const f = FONCTIONS.find((q) => q[0] === v); if (f) [, , R.chaussee, R.accotement] = f; } }),
-        ligneListe({ nom: "Vitesse", options: [30, 40, 50, 60].map((v) => [v, `${v} km/h`]), valeur: R.vitesse, aide: "Donne les rayons du profil en long", change: (v) => { R.vitesse = +v; } }),
         ligneListe({ nom: "Hiver", options: [["non", "Sans neige"], ["oui", "Neige ou verglas"]], valeur: R.neige ? "oui" : "non", aide: "Pente maximale de 10 %, ou 8 % avec neige ou verglas", change: (v) => { R.neige = v === "oui"; } }),
         ligneListe({ nom: "Lacets", options: [["partage", "Partagés"], ["semi", "Semi-remorque"], ["autocar", "Autocar"]], valeur: R.lacets, aide: "Partagés : un poids lourd prend les 8 m de chaussée. Sinon, le véhicule choisi reste dans sa voie", change: (v) => { R.lacets = v; } })]),
+      ligneNombre({ nom: "Rayon minimal", unite: "m", valeur: R.r_min, auto: plan ? plan.r_min : null, decimales: 1, min: 5, max: 1000, aide: "À l'axe", change: (v) => { R.r_min = v; } }),
+      titre("Profil en long"),
       ligneNombre({ nom: "Pente maximale", unite: "%", valeur: R.pente_max, auto: plan ? plan.pente_max : null, facteur: 100, min: 1, max: 30, change: (v) => { R.pente_max = v; } }),
       ...(plan && plan.pente_lacet ? [ligneNombre({ nom: "Pente en lacet", unite: "%", valeur: R.pente_lacet, auto: plan.pente_lacet, facteur: 100, decimales: 1, min: 1, max: 30, aide: "À l'axe. Par défaut, la pente maximale est tenue au bord intérieur", change: (v) => { R.pente_lacet = v; } })] : []),
-      ligneNombre({ nom: "Rayon minimal", unite: "m", valeur: R.r_min, auto: plan ? plan.r_min : null, decimales: 1, min: 5, max: 1000, aide: "À l'axe", change: (v) => { R.r_min = v; } }),
+      ligneNombre({ nom: "Rayon saillant", unite: "m", valeur: R.saillant, auto: plan ? plan.saillant : null, decimales: 0, min: 10, max: 50000, aide: `Sommet de côte. À ${R.vitesse} km/h, un obstacle de 0,50 m se voit à la distance d'arrêt${plan ? `, ${nb(plan.arret)} m` : ""}`, change: (v) => { R.saillant = v; } }),
+      ligneNombre({ nom: "Rayon rentrant", unite: "m", valeur: R.rentrant, auto: plan ? plan.rentrant : null, decimales: 0, min: 10, max: 50000, aide: `Creux. Accélération verticale limitée à ${R.voie === "montagne" || R.voie === "desserte" ? "0,5" : "0,3"} m/s²`, change: (v) => { R.rentrant = v; } }),
       ligneListe({ nom: "Extrémités", options: [["oui", "Au terrain"], ["non", "Libres"]], valeur: R.extremites ? "oui" : "non", aide: "Au terrain : l'axe part et arrive au niveau du sol", change: (v) => { R.extremites = v === "oui"; } }),
       titre("Profil en travers"),
       simple("chaussee", { nom: "Chaussée", unite: "m", min: 2, max: 30 }), simple("accotement", { nom: "Accotement", unite: "m", min: 0, max: 10 }),

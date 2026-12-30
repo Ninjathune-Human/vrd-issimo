@@ -18,13 +18,15 @@ function entre(g, haut, bas, h) {
 }
 function graduer(g, w, h, z0, z1, Y, gauche) {
   const pas = pasRond((z1 - z0) / Math.max(2, h / 40)); g.font = police(11, 500); g.textBaseline = "middle"; g.textAlign = "right"; g.strokeStyle = couleur("filet"); g.lineWidth = 1;
-  for (let z = Math.ceil(z0 / pas) * pas; z <= z1 + 1e-9; z += pas) { const y = Math.round(Y(z)) + 0.5; g.beginPath(); g.moveTo(gauche, y); g.lineTo(w, y); g.stroke(); g.fillStyle = couleur("texte-2"); g.fillText(nb(z, pas < 1 ? 1 : 0), gauche - 6, y); }
+  for (let z = Math.ceil(z0 / pas) * pas; z <= z1 + 1e-9; z += pas) { const y = Math.round(Y(z)) + 0.5; g.beginPath(); g.moveTo(gauche, y); g.lineTo(w, y); g.stroke(); g.fillStyle = couleur("texte-2"); g.fillText(nb(z, pas < 1 ? 1 : 0), gauche - 11, y); }
 }
+// Altitude de la ligne rouge.
+const enLong = (s) => { const S = plan.stations, j = Math.max(1, S.findIndex((q) => q.s >= s)), a = S[j - 1], b = S[j]; return a.z + (b.z - a.z) * (s - a.s) / (b.s - a.s); };
 const rangTabule = (t) => (t.s === 0 || t === plan.tabulation.at(-1) ? 0 : t.passage !== null ? 1 : 2);
 const objetDe = (n) => (n.sommet !== null ? etat.sommets[n.sommet] : n.passage !== null ? etat.passages[n.passage] : null);
 function dessinerLong() {
   const f = preparer(cLong); echelle = null; if (!f || !complet()) return;
-  const { g, w, h } = f, S = plan.stations, g0 = 48, d0 = w - 20, haut = 26, bas = h - 34, Z = S.flatMap((s) => [s.z, s.tn]).concat(plan.noeuds.map((n) => n.z));
+  const { g, w, h } = f, S = plan.stations, g0 = 48, d0 = w - 20, haut = 36, bas = h - 34, Z = S.flatMap((s) => [s.z, s.tn]).concat(plan.noeuds.map((n) => n.z));
   let z0 = Math.min(...Z), z1 = Math.max(...Z); if (z1 - z0 < 4) { const m = (z0 + z1) / 2; z0 = m - 2; z1 = m + 2; }
   if (geste2) [z0, z1] = geste2.z; // l'échelle ne bouge pas sous le doigt
   const X = (s) => g0 + s / plan.longueur * (d0 - g0), Y = (z) => bas - (z - z0) / (z1 - z0) * (bas - haut);
@@ -32,7 +34,11 @@ function dessinerLong() {
   graduer(g, d0, h, z0, z1, Y, g0);
   const tn = S.map((s) => [X(s.s), Y(s.tn)]), pr = S.map((s) => [X(s.s), Y(s.z)]);
   entre(g, tn, pr, h);
-  ligneDe(g, tn); g.strokeStyle = couleur("terrain"); g.lineWidth = 1.5; g.stroke(); ligneDe(g, pr); g.strokeStyle = couleur("projet"); g.lineWidth = 2; g.stroke();
+  ligneDe(g, tn); g.strokeStyle = couleur("terrain"); g.lineWidth = 1.5; g.stroke(); 
+  // Pentes prolongées jusqu'à leur croisement, puis la ligne rouge avec ses cercles.
+  g.strokeStyle = couleur("projet"); g.lineWidth = 1; g.setLineDash([4, 4]); for (const n of plan.noeuds) if (n.a > n.de) { ligneDe(g, [[X(n.de), Y(enLong(n.de))], [X(n.s), Y(n.zs)], [X(n.a), Y(enLong(n.a))]]); g.stroke(); } g.setLineDash([]);
+  ligneDe(g, pr); g.lineWidth = 2; g.stroke();
+  g.lineWidth = 1.5; for (const n of plan.noeuds) if (X(n.a) - X(n.de) > 4) for (const s of [n.de, n.a]) { const y = Y(enLong(s)); g.beginPath(); g.moveTo(X(s), y - 4); g.lineTo(X(s), y + 4); g.stroke(); }
   // Profils tabulés : numéro et abscisse. Le dernier et les points de passage ont la priorité sur la place.
   g.textAlign = "center"; g.textBaseline = "alphabetic"; const pris = [];
   for (const t of [...plan.tabulation].sort((a, b) => rangTabule(a) - rangTabule(b))) {
@@ -42,14 +48,21 @@ function dessinerLong() {
   }
   // Pentes
   for (const p of plan.pentes) {
-    const l = X(p.s1) - X(p.s0); if (l < (p.impose ? 58 : 44)) continue; const m = (p.s0 + p.s1) / 2, choisie = choix && choix.type === "pente" && m > choix.s0 && m < choix.s1;
-    g.font = police(12, p.impose || choisie ? 700 : 500); g.fillStyle = p.forte ? couleur("alerte") : p.impose || choisie ? couleur("accent") : couleur("texte"); g.fillText((p.p < 0 ? "−" : "") + nb(Math.abs(100 * p.p), 1) + " %", (X(p.s0) + X(p.s1)) / 2 - (p.impose ? 7 : 0), 15);
-    if (p.impose) cadenas(g, X(m) + g.measureText(nb(Math.abs(100 * p.p), 1) + " %").width / 2 - 1, 4, g.fillStyle);
+    const m = (p.s0 + p.s1) / 2, choisie = choix && choix.type === "pente" && m > choix.s0 && m < choix.s1;
+    g.font = police(12, p.impose || choisie ? 700 : 500); g.fillStyle = p.forte ? couleur("alerte") : p.impose || choisie ? couleur("accent") : couleur("texte"); const texte = (p.p < 0 ? "−" : "") + nb(Math.abs(100 * p.p), 1) + " %", l = g.measureText(texte).width; if (X(p.s1) - X(p.s0) < l + (p.impose ? 24 : 10)) continue; g.fillText(texte, X(m) - (p.impose ? 7 : 0), 15);
+    if (p.impose) cadenas(g, X(m) + l / 2 - 5, 4, g.fillStyle);
     g.beginPath(); g.moveTo(X(p.s1), 6); g.lineTo(X(p.s1), 20); g.strokeStyle = couleur("filet"); g.lineWidth = 1; g.stroke();
   }
   for (const n of plan.noeuds) {
     const o = objetDe(n); if (!o) continue; const fixe = o.z !== undefined, pris = choix && (n.sommet !== null ? choix.type === "sommet" && choix.i === n.sommet : choix.type === "passage" && choix.i === n.passage);
     if (n.sommet === null) losange(g, [X(n.s), Y(n.z)], 7); else { g.beginPath(); g.arc(X(n.s), Y(n.z), 6, 0, 2 * Math.PI); } g.fillStyle = fixe || pris ? couleur("accent") : "#FFF"; g.fill(); g.strokeStyle = fixe || pris ? "#FFF" : "#171C1A"; g.lineWidth = 2; g.stroke();
+  }
+  // Rayon de chaque cercle ; les insuffisants d'abord, puis les plus longs.
+  const places = [], court = (n) => n.r < 0.99 * n.min;
+  for (const n of plan.noeuds.filter((n) => n.a > n.de).sort((a, b) => court(b) - court(a) || b.a - b.de - a.a + a.de)) {
+    g.font = police(11, court(n) ? 700 : 600); const t = "R " + nb(n.r), l = g.measureText(t).width, x = Math.max(g0 + l / 2, Math.min(d0 - l / 2, X(n.s))), dessus = n.zs > n.z, y = Math.max(haut + 8, Math.min(bas - 4, Y(n.z) + (dessus ? -13 : 21)));
+    if ((X(n.a) - X(n.de) < 10 && !court(n)) || places.some((q) => Math.abs(q.x - x) < (q.l + l) / 2 + 6 && Math.abs(q.y - y) < 13)) continue; places.push({ x, y, l });
+    g.lineJoin = "round"; g.lineWidth = 3; g.strokeStyle = couleur("plein"); g.strokeText(t, x, y); g.fillStyle = couleur(court(n) ? "alerte" : "texte"); g.fillText(t, x, y);
   }
   if (curseur !== null) {
     const c = surAxe(curseur), x = X(curseur), t = `Projet ${nb(c.z, 2)}   Terrain ${nb(c.tn, 2)}`; g.beginPath(); g.moveTo(x, haut - 4); g.lineTo(x, bas); g.strokeStyle = couleur("accent"); g.lineWidth = 1.5; g.stroke();

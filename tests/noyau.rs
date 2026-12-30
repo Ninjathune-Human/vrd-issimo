@@ -50,14 +50,21 @@ fn axes_impossibles_refuses() {
 }
 
 #[test]
-fn parabole_du_profil_en_long() {
+fn cercle_du_profil_en_long() {
     let v = |s, z, r| SommetLong { s, z, r };
     let pl = [v(0., 100., 0.), v(200., 110., 3000.), v(400., 106., 0.)];
+    let c = cercle(&pl, 1).unwrap();
     proche(altitude(&pl, 50.).0, 102.5, 1e-9);
-    proche(altitude(&pl, 95.).0, 104.75, 1e-9);
-    proche(altitude(&pl, 200.).0, 108.1625, 1e-9);
-    proche(altitude(&pl, 305.).0, 107.9, 1e-9);
-    proche(altitude(&pl, 245.).1, 0., 1e-9); // point haut
+    // Tangent aux deux pentes, sans saut.
+    for (s, p) in [(c.de, 0.05), (c.a, -0.02)] {
+        proche(altitude(&pl, s + 1e-9).0, altitude(&pl, s - 1e-9).0, 1e-7);
+        proche(altitude(&pl, s + 1e-9).1, p, 1e-7); proche(altitude(&pl, s - 1e-9).1, p, 1e-7);
+    }
+    // Rayon mesuré par trois points de l'arc.
+    let [a, b, d] = [150., 200., 250.].map(|s| (s, altitude(&pl, s).0));
+    let l = |p: (f64, f64), q: (f64, f64)| (p.0 - q.0).hypot(p.1 - q.1);
+    let aire = ((b.0 - a.0) * (d.1 - a.1) - (d.0 - a.0) * (b.1 - a.1)).abs() / 2.;
+    proche(l(a, b) * l(b, d) * l(d, a) / (4. * aire), 3000., 1e-3);
 }
 
 #[test]

@@ -1,9 +1,9 @@
 // Projet : sommets de l'axe en Mercator, réglages, calcul, historique, enregistrement dans le navigateur.
 const VOIES = {
-  montagne: { nom: "Relief difficile", chaussee: 5.5, accotement: 1 },
-  desserte: { nom: "Desserte", chaussee: 6, accotement: 1 },
-  r2: { nom: "Route R2", chaussee: 6.5, accotement: 2.75 },
-  r1: { nom: "Route R1", chaussee: 7, accotement: 2.75 },
+  montagne: { nom: "Relief difficile", chaussee: 5.5, accotement: 1, vitesse: 40, vitesses: [30, 40, 50, 60] },
+  desserte: { nom: "Desserte", chaussee: 6, accotement: 1, vitesse: 30, vitesses: [20, 30, 40, 50] },
+  r2: { nom: "Route R2", chaussee: 6.5, accotement: 2.75, vitesse: 70, vitesses: [70, 80, 90] },
+  r1: { nom: "Route R1", chaussee: 7, accotement: 2.75, vitesse: 90, vitesses: [90] },
 };
 // Relief difficile, routes neuves : chaussée et bande dérasée selon les fonctions (ARP 2022, tableau 14).
 const FONCTIONS = [["elevees", "Élevées", 6.5, 1.75], ["moyennes", "Intermédiaires", 6, 1.5], ["moderees", "Modérées", 5.5, 1.5], ["faibles", "Faible trafic", 5.5, 1]];
@@ -80,7 +80,7 @@ function bloquer(s0, s1) { for (const q of pentesDe(s0, s1)) if (!q.impose) impo
 function liberer(s0, s1) {
   for (const q of pentesDe(s0, s1)) if (q.impose) delete porteur(q).p;
   // Un point de passage créé pour tenir une pente disparaît avec elle.
-  etat.passages = etat.passages.filter((p, i) => { const avant = plan.pentes.findLast((q) => q.s1 <= plan.passages[i] + 1); return !p.auto || p.p !== undefined || p.z !== undefined || (avant && porteur(avant).p !== undefined); });
+  etat.passages = etat.passages.filter((p, i) => { const avant = plan.pentes.findLast((q) => q.s1 <= plan.passages[i] + 1); return !p.auto || p.p !== undefined || p.rv !== undefined || p.z !== undefined || (avant && porteur(avant).p !== undefined); });
 }
 function ajouterPassage(s) { const [x, y] = enPlan(s); etat.passages.push({ x, y }); calculer(); valider(); choisir({ type: "passage", i: etat.passages.length - 1 }); }
 function supprimerPassage(i) { etat.passages.splice(i, 1); choix = null; calculer(); valider(); }

@@ -14,6 +14,7 @@
 - Aucun rayon sous le minimum du type de voie : un angle fermé ou deux points rapprochés deviennent un lacet, et tout point est accepté. Les courbes sont élargies côté intérieur.
 - La ligne rouge suit le terrain sous la pente maximale, puis se cale en hauteur jusqu'à l'équilibre des terres. Les pentes et altitudes imposées sont tenues.
 - Tabulation : profils numérotés tous les X m, aux points de passage et, au choix, aux tangences ; cotes des deux bords de chaussée sur chaque profil en plan ; tableau des cotes, pentes, surfaces et cumuls.
+- La vitesse de circulation donne la distance d'arrêt, donc les rayons des cercles qui raccordent les pentes : saillant pour voir un obstacle de 0,50 m, rentrant pour le confort. Les pentes se choisissent pour leur laisser la place.
 - Une pente bloquée ne bouge plus quand le reste se rééquilibre.
 - Talus réglés par section et par côté. Terre armée, berlinoise, paroi clouée et murs ont un fruit de 1/1000, car Covadis ne lit pas les faces verticales.
 - Profils en long et en travers, volumes, surfaces de murs, points à revoir (rayons, pentes, talus sans entrée en terre).
@@ -38,6 +39,7 @@ Outil d'esquisse : les volumes dépendent du relief de l'IGN et ne remplacent ni
 - No radius below the minimum for the road type: a sharp angle or two close points become a hairpin loop, and any point is accepted. Curves are widened on the inside.
 - The vertical profile follows the terrain within the maximum gradient, then shifts in height until earthworks balance. Imposed gradients and elevations are kept.
 - Stationing: numbered sections every X m, at waypoints and, optionally, at tangent points; levels of both roadway edges on each section in plan; table of levels, gradients, areas and running totals.
+- The design speed sets the stopping distance, hence the radii of the circles joining the gradients: crests for sight of a 0.50 m obstacle, sags for comfort. Gradients are chosen so the circles fit.
 - A locked gradient stays put while the rest rebalances.
 - Side slopes set by section and by side. Reinforced earth, soldier pile, soil-nailed and plain walls use a 1/1000 batter, since Covadis cannot read vertical faces.
 - Long and cross sections, volumes, wall areas, points to review (radii, gradients, slopes that never meet the ground).
