@@ -98,7 +98,8 @@ fn devers_a_droite_et_a_gauche() {
     let p = plan(&d, &relief(|_, _| 100.0));
     let m = p.raccords[1].s;
     let q = p.stations.iter().min_by(|a, b| (a.s - m).abs().total_cmp(&(b.s - m).abs())).unwrap();
-    assert!((q.q[4][2] - q.z - 0.21).abs() < 0.01 && (q.q[2][2] - q.z + 0.21).abs() < 0.01, "{:?}", q.q);
+    // Rive intérieure à 3 + 1,80 m : deux voies de 3,50 + 50 / R.
+    assert!((q.q[4][2] - q.z - 0.21).abs() < 0.01 && (q.q[2][2] - q.z + 0.07 * 4.8).abs() < 0.01, "{:?}", q.q);
 }
 
 #[test]
@@ -123,4 +124,53 @@ fn versant_raide_descendu_a_la_pente_maximale() {
     d.reglages.extremites = true;
     let p = plan(&d, &r);
     assert!(p.pentes.iter().all(|q| q.p.abs() < 0.121), "{:?}", p.pentes);
+}
+
+#[test]
+fn lacet_au_rayon_minimal_et_elargi() {
+    // Deux branches de 120 m qui se referment à 20° : le raccordement simple prendrait 90 m sur chacune.
+    let (c, s) = (10f64.to_radians().cos(), 10f64.to_radians().sin());
+    let sommets = vec![sommet(120.0 * c, 120.0 * s), sommet(0.0, 0.0), sommet(120.0 * c, -120.0 * s)];
+    let p = plan(&demande(sommets), &relief(|x, _| 100.0 + 0.03 * x));
+    let q = &p.raccords[1];
+    assert!(q.lacet && !q.court && q.r == p.r_min && p.r_min == 16.0, "{q:?}");
+    // La boucle passe par le sommet saisi.
+    assert!(p.axe.iter().map(|a| a[0].hypot(a[1])).fold(f64::MAX, f64::min) < 1.0);
+    // Aucun rayon sous le minimum, contre-courbes comprises, et un axe sans cassure.
+    for w in p.axe.windows(3) {
+        let v = |a: [f64; 2], b: [f64; 2]| [b[0] - a[0], b[1] - a[1]];
+        let (a, b) = (v(w[0], w[1]), v(w[1], w[2]));
+        let l = (a[0].hypot(a[1]) + b[0].hypot(b[1])) / 2.0;
+        let k = (a[0] * b[1] - a[1] * b[0]).atan2(a[0] * b[0] + a[1] * b[1]) / l;
+        assert!(k.abs() < 1.1 / 16.0, "{k}"); // 10 % : points arrondis au centimètre
+    }
+    // S = 15 / R, R rayon de la rive intérieure : 13 m.
+    let m = p.stations.iter().min_by(|a, b| (a.s - q.s).abs().total_cmp(&(b.s - q.s).abs())).unwrap();
+    let large = (m.q[2][0] - m.q[4][0]).hypot(m.q[2][1] - m.q[4][1]);
+    assert!((large - 6.0 - 15.0 / 13.0).abs() < 0.03, "{large}");
+    // La largeur revient à 6 m loin du virage, sans saut entre deux profils.
+    let l: Vec<f64> = p.stations.iter().map(|m| (m.q[2][0] - m.q[4][0]).hypot(m.q[2][1] - m.q[4][1])).collect();
+    assert!((l[0] - 6.0).abs() < 0.03 && l.windows(2).all(|w| (w[1] - w[0]).abs() < 1.2), "{l:?}");
+}
+
+#[test]
+fn rayon_saisi_releve_au_minimum() {
+    let mut s = vec![sommet(0.0, 0.0), sommet(150.0, 0.0), sommet(150.0, 150.0)];
+    s[1].r = Some(8.0);
+    assert_eq!(plan(&demande(s), &relief(versant)).raccords[1].r, 16.0);
+}
+
+#[test]
+fn le_voisin_cede_avant_le_minimum() {
+    // Côté de 40 m entre un grand rayon et un rayon automatique : les deux tiennent au-dessus du minimum.
+    let mut s = vec![sommet(0.0, 0.0), sommet(100.0, 0.0), sommet(100.0, 40.0), sommet(200.0, 40.0)];
+    s[1].r = Some(300.0);
+    let p = plan(&demande(s), &relief(versant));
+    assert!(p.raccords[1..3].iter().all(|r| r.r >= 16.0 && !r.court), "{:?}", p.raccords);
+}
+
+#[test]
+fn sans_place_le_sommet_est_signale() {
+    let p = plan(&demande(vec![sommet(0.0, 0.0), sommet(10.0, 0.0), sommet(10.0, 10.0)]), &relief(versant));
+    assert!(p.raccords[1].court && p.alertes.iter().any(|a| a.texte.contains("minimum 16 m")), "{:?}", p.alertes);
 }

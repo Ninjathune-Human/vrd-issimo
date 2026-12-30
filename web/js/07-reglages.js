@@ -34,8 +34,9 @@ function majReglages() {
     const poser = (c) => (v) => { if (v === undefined) delete s[c]; else s[c] = v; };
     $("#rg-titre").textContent = `Sommet ${choix.i + 1}`;
     if (!bout) corps.append(
-      ligneNombre({ nom: "Rayon", unite: "m", valeur: s.r, auto: r ? r.r : null, decimales: 0, min: 0, max: 10000, change: poser("r") }),
-      ligneNombre({ nom: "Clothoïde", unite: "m", valeur: s.lc, auto: r ? r.lc : null, decimales: 0, min: 0, max: 1000, change: poser("lc") }));
+      ligneNombre({ nom: "Rayon", unite: "m", valeur: s.r, auto: r ? r.r : null, decimales: 0, min: plan ? plan.r_min : 0, max: 10000, aide: plan ? `Au moins ${nb(plan.r_min)} m pour ce type de voie` : "", change: poser("r") }),
+      ...(r && r.lacet ? [] : [ligneNombre({ nom: "Clothoïde", unite: "m", valeur: s.lc, auto: r ? r.lc : null, decimales: 0, min: 0, max: 1000, change: poser("lc") })]),
+      ligneNombre({ nom: "Surlargeur", unite: "m", valeur: s.sl, auto: r ? r.sl : null, min: 0, max: 10, aide: "Ajoutée à la chaussée, côté intérieur du virage", change: poser("sl") }));
     corps.append(ligneNombre({ nom: "Altitude", unite: "m", valeur: s.z, auto: n ? n.z : null, min: -10, max: 5000, change: poser("z") }), creer("div", { className: "actions" }, bouton("Supprimer le sommet", () => supprimerSommet(choix.i))));
   } else if (choix) {
     const s = etat.sommets[choix.i], P = plan ? plan.pentes.filter((q) => q.cote === choix.i) : [], z = P.length && plan.noeuds.find((q) => q.s === P[0].s0), z1 = P.length && plan.noeuds.find((q) => q.s === P.at(-1).s1);
@@ -84,7 +85,9 @@ function cadrer() {
   vue.z = Math.log2(2 * DEMI / 256 / r); vue.x = (x0 + x1) / 2 + (d - g) / 2 * r; vue.y = (y0 + y1) / 2 - (b - h) / 2 * r; vueChangee();
 }
 // Une seule consigne à la fois, tant qu'elle est utile.
+let refus = "", finRefus = 0;
+function signaler(t) { refus = t; clearTimeout(finRefus); finRefus = setTimeout(() => { refus = ""; inviter(); }, 3500); inviter(); }
 function inviter() {
-  const n = etat.sommets.length, t = etatRelief || (trace ? (vue.z < Z_RELIEF ? "Zoomez pour tracer" : !n ? "Touchez la carte pour poser le début de l'axe" : n === 1 ? "Posez le sommet suivant" : "") : n ? "" : vue.z < Z_RELIEF ? "Cherchez un lieu" : "Tracez l'axe de la voie");
+  const n = etat.sommets.length, t = refus || etatRelief || (trace ? (vue.z < Z_RELIEF ? "Zoomez pour tracer" : !n ? "Touchez la carte pour poser le début de l'axe" : n === 1 ? "Posez le sommet suivant" : "") : n ? "" : vue.z < Z_RELIEF ? "Cherchez un lieu" : "Tracez l'axe de la voie");
   $("#invite").hidden = !t; $("#invite").textContent = t;
 }

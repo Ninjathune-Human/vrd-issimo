@@ -46,6 +46,14 @@ fn parcourir(d: Repere, l: f64, k0: f64, k1: f64, s: f64) -> Repere {
     Repere { x: d.x + x * h / 3.0, y: d.y + y * h / 3.0, a: cap(s), k: k0 + (k1 - k0) * s / l }
 }
 
+/// Longueur prise sur chaque côté par un raccordement clothoïde, arc, clothoïde tournant de `phi`.
+pub fn tangente(r: f64, lc: f64, phi: f64) -> f64 {
+    let origine = Repere { x: 0.0, y: 0.0, a: 0.0, k: 0.0 };
+    let f = if lc > 0.0 { parcourir(origine, lc, 0.0, 1.0 / r, lc) } else { origine };
+    let tau = lc / (2.0 * r);
+    (r + f.y - r * (1.0 - tau.cos())) * (phi / 2.0).tan() + f.x - r * tau.sin()
+}
+
 impl Element {
     fn en(&self, u: f64) -> Repere { parcourir(self.depart, self.l, self.k0, self.k1, u) }
 }
@@ -65,11 +73,7 @@ impl Axe {
                 let phi = (cap(i + 1) - cap(i) + PI).rem_euclid(TAU) - PI;
                 let arc = phi.abs() * r - lc;
                 if arc < 0.0 { return Err(ErreurAxe::ClothoidesTropLongues { sommet: i + 2 }); }
-                let origine = Repere { x: 0.0, y: 0.0, a: 0.0, k: 0.0 };
-                let f = if lc > 0.0 { parcourir(origine, lc, 0.0, 1.0 / r, lc) } else { origine };
-                let tau = lc / (2.0 * r);
-                let ripage = f.y - r * (1.0 - tau.cos());
-                t = (r + ripage) * (phi.abs() / 2.0).tan() + f.x - r * tau.sin();
+                t = tangente(r, lc, phi.abs());
                 courbe = Some((phi.signum() / r, lc, arc));
             }
             let cote = (p[i + 1].x - p[i].x).hypot(p[i + 1].y - p[i].y);

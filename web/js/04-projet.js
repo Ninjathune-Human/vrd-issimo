@@ -11,6 +11,10 @@ let plan = null, survol = null, trace = false, choix = null, curseur = null; // 
 const calques = { fond: "photo", cadastre: true, courbes: true };
 
 function calculer() {
+  if (geste && geste.vers) { const v = geste.vers; geste.vers = null; deplacer(v); } else calculerPlan();
+  majProfil(); redessiner();
+}
+function calculerPlan() {
   const S = trace && survol ? [...etat.sommets, survol] : etat.sommets;
   plan = null;
   if (S.length > 1 && !repere) repere = { o: [S[0].x, S[0].y], k: cosLat(S[0].y) };
@@ -18,11 +22,18 @@ function calculer() {
     const sommets = S.map((s) => { const [x, y] = versLocal([s.x, s.y]); return { ...s, x, y }; });
     plan = Moteur.appeler("projet_json", { sommets, reglages: etat.reglages, equidistance: courbes ? courbes.equidistance : 0, maitresse: courbes ? courbes.maitresse : 0 });
   }
-  majProfil(); redessiner();
 }
 // Un geste recalcule une fois par image au plus.
 let calcul = 0;
 function recalculer() { if (!calcul) calcul = requestAnimationFrame(() => { calcul = 0; calculer(); }); }
+const tropCourt = () => !!plan && plan.raccords.some((r) => r.court);
+// Un sommet tiré s'arrête là où un rayon passerait sous le minimum.
+function deplacer({ s, x, y }) {
+  const a = { x: s.x, y: s.y }, libre = tropCourt(), aller = (t) => { s.x = a.x + (x - a.x) * t; s.y = a.y + (y - a.y) * t; calculerPlan(); return libre || !tropCourt(); };
+  if (aller(1)) return;
+  let bas = 0, haut = 1; for (let i = 0; i < 4; i++) { const t = (bas + haut) / 2; if (aller(t)) bas = t; else haut = t; }
+  aller(bas);
+}
 
 const histoire = { avant: [], apres: [] };
 function valider() {

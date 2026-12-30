@@ -43,17 +43,18 @@ toile.addEventListener("pointermove", (e) => {
     // Tirer l'axe entre deux sommets en ajoute un.
     if (c && c.type === "cote") { etat.sommets.splice(c.i + 1, 0, {}); if (etat.sommets[c.i].p !== undefined) delete etat.sommets[c.i].p; c.type = "sommet"; c.i++; choix = null; }
   }
-  if (c && c.type === "sommet") { const [x, y] = deEcran(p); Object.assign(etat.sommets[c.i], { x, y }); recalculer(); }
+  if (c && c.type === "sommet") { const [x, y] = deEcran(p); const s = etat.sommets[c.i]; if (s.x === undefined) Object.assign(s, { x, y }); geste.vers = { s, x, y }; recalculer(); }
   else if (c && c.type === "rayon") {
     const { s, m, f } = bissectrice(c.i), d = (q) => (q[0] - s[0]) * m[0] + (q[1] - s[1]) * m[1];
     if (geste.r0 === undefined) geste.r0 = plan.raccords[c.i].r;
-    etat.sommets[c.i].r = Math.max(5, Math.min(5000, Math.round(geste.r0 + (d(p) - d(geste.p0)) / f))); recalculer();
+    etat.sommets[c.i].r = Math.max(plan.r_min, Math.min(5000, Math.round(geste.r0 + (d(p) - d(geste.p0)) / f))); recalculer();
   } else { const r = parPixel(); vue.x -= (p[0] - geste.p[0]) * r; vue.y += (p[1] - geste.p[1]) * r; vueChangee(); }
   geste.p = p;
 });
 function relacher(e) {
   if (!doigts.delete(e.pointerId)) return;
   const g = geste; if (g && g.pince) { if (!doigts.size) { geste = null; enregistrer(); } return; }
+  if (calcul) { cancelAnimationFrame(calcul); calcul = 0; calculer(); }
   geste = null; if (!g || e.type === "pointercancel") return;
   const c = g.cible;
   if (g.bouge) { if (c && c.type !== "pente") { if (c.type === "rayon") calculer(); valider(); if (choix && c.type === "sommet") choisir({ type: "sommet", i: c.i }); } else enregistrer(); return; }
@@ -67,7 +68,9 @@ toile.addEventListener("touchend", (e) => e.preventDefault(), { passive: false }
 function poser(p, cible) {
   if (cible) { if (cible.i === etat.sommets.length - 1 && cible.i > 0) tracer(false); return; }
   if (vue.z < Z_RELIEF) { zoomer(p, Math.min(vue.z + 2, 16.5)); return; }
-  const [x, y] = deEcran(p); survol = null; etat.sommets.push({ x, y }); calculer(); valider();
+  const [x, y] = deEcran(p); survol = null; etat.sommets.push({ x, y }); calculer();
+  if (tropCourt()) { etat.sommets.pop(); const m = `Trop près : le rayon minimal de ${nb(plan.r_min)} m ne passe pas`; calculer(); signaler(m); return; }
+  valider();
 }
 function survoler(p) {
   if (trace) { if (!etat.sommets.length) return; const [x, y] = deEcran(p); survol = dist(versEcran([etat.sommets.at(-1).x, etat.sommets.at(-1).y]), p) > 12 ? { x, y } : null; recalculer(); return; }

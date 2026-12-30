@@ -121,11 +121,11 @@ function dessinerAxe() {
 function ecrire(t, [x, y], couleur) {
   ctx.font = police(12); ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.lineJoin = "round"; ctx.lineWidth = 4; ctx.strokeStyle = "rgba(255, 255, 255, .9)"; ctx.strokeText(t, x, y); ctx.fillStyle = couleur; ctx.fillText(t, x, y);
 }
-// Poignée du rayon : au milieu de l'arc, ou un peu plus loin sur la bissectrice quand l'arc touche presque le sommet.
+// Poignée du rayon : au centre d'un lacet, au milieu d'un arc, ou un peu plus loin sur la bissectrice quand l'arc touche presque le sommet.
 function bissectrice(i) {
   const [a, s, b] = [-1, 0, 1].map((d) => versEcran([etat.sommets[i + d].x, etat.sommets[i + d].y])), u = [a, b].map((p) => { const l = dist(p, s) || 1; return [(p[0] - s[0]) / l, (p[1] - s[1]) / l]; });
   const m = [u[0][0] + u[1][0], u[0][1] + u[1][1]], l = Math.hypot(...m) || 1, phi = Math.PI - Math.acos(Math.max(-1, Math.min(1, u[0][0] * u[1][0] + u[0][1] * u[1][1])));
-  const f = (1 / Math.cos(phi / 2) - 1) / (parPixel() * repere.k); // pixels par mètre de rayon
+  const f = (plan.raccords[i].lacet ? 1 : 1 / Math.cos(phi / 2) - 1) / (parPixel() * repere.k); // pixels par mètre de rayon
   return { s, m: [m[0] / l, m[1] / l], f, d: Math.max(26, plan.raccords[i].r * f), visible: Math.min(dist(a, s), dist(b, s)) > 60 };
 }
 const poigneeVisible = (i) => i < etat.sommets.length - 1 && bissectrice(i).visible;

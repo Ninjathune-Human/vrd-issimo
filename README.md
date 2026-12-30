@@ -11,9 +11,10 @@
 **Principes.**
 - Fond IGN : photo, plan ou ombrage LiDAR HD, cadastre, altitudes LiDAR HD ou, à défaut, RGE ALTI.
 - L'axe est un polygone : chaque sommet porte un rayon, une clothoïde et une altitude, chaque alignement une pente. Ce qui n'est pas saisi est calculé.
+- Aucun rayon sous le minimum du type de voie : un angle fermé devient un lacet, un sommet tiré s'arrête à la limite. Les courbes sont élargies côté intérieur.
 - La ligne rouge suit le terrain sous la pente maximale, puis se cale en hauteur jusqu'à l'équilibre des terres. Les pentes et altitudes imposées sont tenues.
 - Profils en long et en travers, volumes, points à revoir (rayons, pentes, talus sans entrée en terre).
-- Valeurs R1, R2 et relief difficile : ARP 2022 (Cerema). Desserte : valeurs usuelles.
+- Valeurs R1, R2 et relief difficile : ARP 2022 (Cerema). Desserte : valeurs usuelles, girations d'une voie engins (11 m à l'intérieur, S = 15 / R).
 - Moteur Rust compilé en WebAssembly, un seul fichier `index.html`, PC, iPad et iPhone. Le projet reste dans le navigateur.
 
 Outil d'esquisse : les volumes dépendent du relief de l'IGN et ne remplacent ni un levé ni une étude géotechnique.
@@ -29,9 +30,10 @@ Outil d'esquisse : les volumes dépendent du relief de l'IGN et ne remplacent ni
 **Principles.**
 - IGN basemap (France): aerial photo, plan or LiDAR HD hillshade, cadastre, elevations from LiDAR HD or, failing that, RGE ALTI.
 - The axis is a polygon: each vertex carries a radius, a clothoid and an elevation, each side a gradient. Anything left blank is computed.
+- No radius below the minimum for the road type: a sharp angle becomes a hairpin loop, a dragged vertex stops at the limit. Curves are widened on the inside.
 - The vertical profile follows the terrain within the maximum gradient, then shifts in height until earthworks balance. Imposed gradients and elevations are kept.
 - Long and cross sections, volumes, points to review (radii, gradients, slopes that never meet the ground).
-- R1, R2 and difficult terrain values: ARP 2022 (Cerema). Access roads: common practice.
+- R1, R2 and difficult terrain values: ARP 2022 (Cerema). Access roads: common practice, with French fire-engine turning rules (11 m inner radius, S = 15 / R).
 - Rust engine compiled to WebAssembly, a single `index.html`, for PC, iPad and iPhone. Projects stay in the browser.
 
 A sketching tool: volumes depend on IGN elevation data and replace neither a survey nor a geotechnical study.

@@ -1,6 +1,6 @@
 //! Projet complet : axe, ligne rouge équilibrée, profils en travers, volumes, courbes de niveau modifiées.
 
-use crate::axe::{Axe, ErreurAxe, Sommet};
+use crate::axe::{tangente, Axe, Sommet};
 use crate::long::{altitude, SommetLong};
 use crate::relief::{Relief, P2};
 use crate::travers::{entree_en_terre, surfaces, Cote, Surfaces, P};
@@ -19,6 +19,8 @@ pub struct SommetProjet {
     /// Rayon et clothoïde demandés ; absents : choisis selon le type de voie.
     pub r: Option<f64>,
     pub lc: Option<f64>,
+    /// Surlargeur de chaussée en courbe, côté intérieur ; absente : selon le type de voie.
+    pub sl: Option<f64>,
     /// Altitude imposée.
     pub z: Option<f64>,
     /// Pente imposée de l'alignement qui part de ce sommet (m/m).
@@ -65,29 +67,51 @@ pub struct Norme {
 }
 
 impl TypeVoie {
-    /// R1, R2 : ARP 2022, tableaux 10 à 12. Montagne : ARP 2022, chapitre 6, rayons en long usuels.
-    /// Desserte : valeurs usuelles ; 15 m à l'axe laissent les 11 m intérieurs d'une voie engins.
-    pub fn norme(self) -> Norme {
-        let n = |r_min, r_conseil, rdn, pente, saillant, rentrant, pas_long| Norme { r_min, r_conseil, rdn, pente, saillant, rentrant, pas_long };
+    /// R1, R2 : ARP 2022, tableaux 10 à 12. Montagne : ARP 2022, chapitre 6, rayons en long usuels ;
+    /// 13,50 m à l'intérieur laissent tourner un autocar. Desserte : valeurs usuelles ; 11 m à l'intérieur,
+    /// comme une voie engins (arrêté du 25 juin 1980). Ces rayons intérieurs s'entendent surlargeur comprise.
+    pub fn norme(self, chaussee: f64) -> Norme {
+        let n = |r_min, r_conseil: f64, rdn, pente, saillant, rentrant, pas_long| Norme { r_min, r_conseil: r_conseil.max(r_min), rdn, pente, saillant, rentrant, pas_long };
+        let axe = |interieur: f64| (interieur + chaussee / 2.0 + self.surlargeur_interieure(interieur, chaussee)).ceil();
         match self {
-            TypeVoie::Desserte => n(15.0, 30.0, 0.0, 0.12, 300.0, 300.0, 60.0),
-            TypeVoie::Montagne => n(30.0, 60.0, 400.0, 0.10, 500.0, 500.0, 90.0),
+            TypeVoie::Desserte => n(axe(11.0), 30.0, 0.0, 0.12, 300.0, 300.0, 60.0),
+            TypeVoie::Montagne => n(axe(13.5), 60.0, 400.0, 0.10, 500.0, 500.0, 90.0),
             TypeVoie::R2 => n(125.0, 200.0, 400.0, 0.07, 1300.0, 1300.0, 150.0),
             TypeVoie::R1 => n(240.0, 400.0, 400.0, 0.06, 3100.0, 2100.0, 250.0),
         }
     }
 
+    /// Surlargeur pour un rayon de rive intérieure. Desserte : S = 15 / R sous 50 m (voie engins).
+    /// Montagne : voies de 3,50 + 25 / R, puis 3,50 + 30 / R sous 50 m (ARP 2022, chapitre 6).
+    fn surlargeur_interieure(self, ri: f64, chaussee: f64) -> f64 {
+        match self {
+            TypeVoie::Desserte => if ri < 50.0 { 15.0 / ri } else { 0.0 },
+            _ => if ri < 200.0 { (2.0 * (3.5 + if ri < 50.0 { 30.0 } else { 25.0 } / ri) - chaussee).max(0.0) } else { 0.0 },
+        }
+    }
+
+    /// Surlargeur totale de la chaussée pour un rayon à l'axe. R1, R2 : ARP 2022, tableau 6.
+    pub fn surlargeur(self, r: f64, chaussee: f64) -> f64 {
+        match self {
+            TypeVoie::Desserte | TypeVoie::Montagne => self.surlargeur_interieure((r - chaussee / 2.0).max(1.0), chaussee),
+            _ => {
+                let voie = if r < 200.0 { 3.5 + 50.0 / r } else if r < 300.0 { 3.5 } else if r < 350.0 { 3.25 } else { 0.0 };
+                (2.0 * voie - chaussee).max(0.0)
+            }
+        }
+    }
+
     /// Dévers vers l'intérieur d'une courbe de rayon `r`, `None` si le profil en toit suffit.
-    fn devers(self, r: f64) -> Option<f64> {
-        let n = self.norme();
+    fn devers(self, r: f64, chaussee: f64) -> Option<f64> {
+        let n = self.norme(chaussee);
         let plein = if self == TypeVoie::Montagne { 125.0 } else { n.r_min };
         (r < n.rdn).then(|| (0.025 + 0.045 * (1.0 / r.max(plein) - 1.0 / n.rdn) / (1.0 / plein - 1.0 / n.rdn)).min(0.07))
     }
 
     /// Clothoïde : max(2 l |Δd| ; 6 R^0,4) sous 1,5 Rdn, à deux voies.
     fn clothoide(self, r: f64, chaussee: f64) -> f64 {
-        if r >= 1.5 * self.norme().rdn { return 0.0; }
-        let ecart = 100.0 * (self.devers(r).unwrap_or(0.025) + 0.025);
+        if r >= 1.5 * self.norme(chaussee).rdn { return 0.0; }
+        let ecart = 100.0 * (self.devers(r, chaussee).unwrap_or(0.025) + 0.025);
         (chaussee * ecart).max(6.0 * r.powf(0.4))
     }
 }
@@ -95,7 +119,10 @@ impl TypeVoie {
 // ---------------------------------------------------------------- sortie
 
 #[derive(Serialize, Clone, Debug, PartialEq)]
-pub struct Raccord { pub s: f64, pub r: f64, pub lc: f64, /// Rayon réduit faute de place.
+pub struct Raccord { pub s: f64, pub r: f64, pub lc: f64, /// Surlargeur, côté intérieur.
+    pub sl: f64, /// Boucle avec contre-courbes, pour un angle très fermé.
+    pub lacet: bool, /// Lacet dont les branches se chevauchent.
+    pub serre: bool, /// Rayon réduit faute de place.
     pub reduit: bool, pub court: bool }
 
 #[derive(Serialize, Clone, Debug)]
@@ -126,6 +153,8 @@ pub struct Station {
 #[derive(Serialize, Default, Debug)]
 pub struct Plan {
     pub longueur: f64,
+    /// Rayon minimal du type de voie.
+    pub r_min: f64,
     pub axe: Vec<P2>,
     pub raccords: Vec<Raccord>,
     /// Faux si l'axe sort du relief chargé : le plan seul est rendu.
@@ -144,7 +173,8 @@ pub struct Plan {
 
 #[derive(Clone, Debug)]
 struct Profil { s: f64, x: f64, y: f64, a: f64, /// Courbure, et pentes transversales vers la gauche et la droite.
-    k: f64, devers: [f64; 2], tn: Vec<P>, decape: Vec<P>, z_tn: f64 }
+    k: f64, devers: [f64; 2], /// Rives gauche et droite, surlargeur comprise.
+    rive: [f64; 2], tn: Vec<P>, decape: Vec<P>, z_tn: f64 }
 
 /// Dernier projet calculé, pour lire ses profils en travers.
 pub struct Etude { profils: Vec<Profil>, z: Vec<f64>, reglages: Reglages }
@@ -154,40 +184,113 @@ pub struct Travers { pub s: f64, pub z: f64, pub tn: Vec<P2>, pub projet: Vec<P2
 
 // ---------------------------------------------------------------- axe
 
-/// Axe qui passe toujours : un rayon qui ne tient pas entre ses voisins est réduit, et signalé.
+/// Déviation des contre-courbes d'un lacet.
+const BETA: f64 = PI / 4.0;
+
+/// Lacet : la boucle passe par le sommet, deux contre-courbes de même rayon écartent les branches.
+/// Distance du sommet aux contre-courbes, pour un rayon de 1 m et un demi-angle `alpha` entre les branches.
+fn recul_lacet(alpha: f64) -> f64 { (1.0 - (alpha - BETA).sin()) / BETA.sin() }
+
+/// Sommets qui remplacent celui du lacet : contre-courbe, trois tiers de boucle, contre-courbe.
+fn sommets_lacet(avant: P2, v: P2, apres: P2, r: f64) -> [Sommet; 5] {
+    let vers = |q: P2| { let l = (q[0] - v[0]).hypot(q[1] - v[1]); [(q[0] - v[0]) / l, (q[1] - v[1]) / l] };
+    let (a, b) = (vers(avant), vers(apres));
+    let alpha = (a[0] * b[0] + a[1] * b[1]).clamp(-1.0, 1.0).acos() / 2.0;
+    let m = (a[0] + b[0]).hypot(a[1] + b[1]);
+    let u = [(a[0] + b[0]) / m, (a[1] + b[1]) / m];
+    let cote = (u[0] * a[1] - u[1] * a[0]).signum();
+    let n = [-u[1] * cote, u[0] * cote];
+    let tiers = (PI - 2.0 * alpha + 2.0 * BETA) / 3.0;
+    let boucle = |t: f64| {
+        let d = r / (tiers / 2.0).cos();
+        Sommet { x: v[0] + r * u[0] + d * (n[0] * t.sin() - u[0] * t.cos()), y: v[1] + r * u[1] + d * (n[1] * t.sin() - u[1] * t.cos()), r, lc: 0.0 }
+    };
+    let contre = |e: P2| Sommet { x: v[0] + e[0] * r * recul_lacet(alpha), y: v[1] + e[1] * r * recul_lacet(alpha), r, lc: 0.0 };
+    [contre(a), boucle(tiers), boucle(0.0), boucle(-tiers), contre(b)]
+}
+
+/// Un rayon qui ne tient pas entre ses voisins est réduit jusqu'au minimum du type de voie.
+/// En dessous, faute de toute place, l'axe reste dessiné et le sommet est signalé.
 fn batir_axe(p: &[SommetProjet], g: &Reglages) -> Option<(Axe, Vec<Raccord>)> {
-    let n = g.voie.norme();
+    let n = g.voie.norme(g.chaussee);
+    if p.len() < 2 { return None; }
     let cap = |i: usize| (p[i + 1].y - p[i].y).atan2(p[i + 1].x - p[i].x);
     let cote = |i: usize| (p[i + 1].x - p[i].x).hypot(p[i + 1].y - p[i].y);
-    let angle = |i: usize| if i == 0 || i + 1 >= p.len() { 0.0 } else { ((cap(i) - cap(i - 1) + PI).rem_euclid(TAU) - PI).abs() };
-    let demande: Vec<f64> = (0..p.len()).map(|i| if angle(i) < 1e-3 { 0.0 } else { p[i].r.unwrap_or(n.r_conseil).max(0.0) }).collect();
-    let mut r = demande.clone();
-    let clothoide = |i: usize, r: f64| if r == 0.0 { 0.0 } else {
+    let angle: Vec<f64> = (0..p.len()).map(|i| if i == 0 || i + 1 == p.len() { 0.0 } else { ((cap(i) - cap(i - 1) + PI).rem_euclid(TAU) - PI).abs() }).collect();
+    // Longueur prise par un lacet sur chaque branche, par mètre de rayon.
+    let boucle = |i: usize| recul_lacet((PI - angle[i]) / 2.0) + (BETA / 2.0).tan();
+    let lacet: Vec<bool> = angle.iter().enumerate().map(|(i, a)| *a > PI / 2.0 && *a < PI - 1e-3 && (a / 2.0).tan() > boucle(i)).collect();
+    let demande: Vec<f64> = (0..p.len()).map(|i| if angle[i] < 1e-3 { 0.0 } else {
+        p[i].r.unwrap_or(if lacet[i] { n.r_min } else { n.r_conseil }).max(n.r_min)
+    }).collect();
+    let clothoide = |i: usize, r: f64| if r == 0.0 || lacet[i] { 0.0 } else {
         // La partie circulaire garde au moins un cinquième du développement.
-        p[i].lc.unwrap_or_else(|| g.voie.clothoide(r, g.chaussee)).clamp(0.0, 0.66 * angle(i) * r)
+        p[i].lc.unwrap_or_else(|| g.voie.clothoide(r, g.chaussee)).clamp(0.0, 0.66 * angle[i] * r)
     };
-    for _ in 0..200 {
-        let polygone: Vec<Sommet> = (0..p.len()).map(|i| Sommet { x: p[i].x, y: p[i].y, r: r[i], lc: clothoide(i, r[i]) }).collect();
-        match Axe::depuis_polygone(&polygone) {
-            Ok(axe) => {
-                let raccords = (0..p.len()).map(|i| Raccord {
-                    s: axe.milieux()[i], r: r[i], lc: polygone[i].lc,
-                    reduit: p[i].r.is_some() && r[i] < 0.995 * demande[i],
-                    court: angle(i) >= 1e-3 && r[i] < 0.995 * n.r_min,
-                }).collect();
-                return Some((axe, raccords));
+    let prise = |i: usize, r: f64| if r == 0.0 { 0.0 } else if lacet[i] { r * boucle(i) } else { tangente(r, clothoide(i, r), angle[i]) };
+    let mut r = demande.clone();
+    for _ in 0..60 {
+        let mut stable = true;
+        for i in 0..p.len() - 1 {
+            let (l, total) = (cote(i) * 0.9999, prise(i, r[i]) + prise(i + 1, r[i + 1]));
+            if total <= l { continue; }
+            stable = false;
+            let plancher = [i, i + 1].map(|j| r[j].min(n.r_min));
+            let mini = prise(i, plancher[0]) + prise(i + 1, plancher[1]);
+            for (j, bas) in [(i, plancher[0]), (i + 1, plancher[1])] {
+                r[j] = if mini < l { bas + (r[j] - bas) * 0.999 * (l - mini) / (total - mini) } else { bas * 0.999 * l / mini };
             }
-            Err(ErreurAxe::CoteTropCourt { cote: c, manque }) => {
-                let l = cote(c - 1);
-                for i in [c - 1, c] {
-                    r[i] *= 0.999 * l / (l + manque);
-                    if r[i] < 0.5 { r[i] = 0.0; }
-                }
-            }
-            Err(_) => return None,
+        }
+        if stable { break; }
+    }
+    let mut polygone = Vec::new();
+    let mut rang = Vec::new(); // sommet du polygone détaillé qui porte chaque sommet saisi
+    for i in 0..p.len() {
+        let q = |j: usize| [p[j].x, p[j].y];
+        if lacet[i] {
+            rang.push(polygone.len() + 2);
+            polygone.extend(sommets_lacet(q(i - 1), q(i), q(i + 1), r[i]));
+        } else {
+            rang.push(polygone.len());
+            polygone.push(Sommet { x: p[i].x, y: p[i].y, r: r[i], lc: clothoide(i, r[i]) });
         }
     }
-    None
+    let axe = Axe::depuis_polygone(&polygone).ok()?;
+    let raccords = (0..p.len()).map(|i| Raccord {
+        s: axe.milieux()[rang[i]], r: r[i], lc: clothoide(i, r[i]), lacet: lacet[i],
+        serre: lacet[i] && { let a = (PI - angle[i]) / 2.0; 2.0 * r[i] * recul_lacet(a) * a.sin() < g.chaussee + 2.0 * g.accotement },
+        sl: if r[i] > 0.0 { p[i].sl.unwrap_or_else(|| g.voie.surlargeur(r[i], g.chaussee)).max(0.0) } else { 0.0 },
+        reduit: p[i].r.is_some() && r[i] < 0.995 * demande[i],
+        court: angle[i] >= 1e-3 && r[i] < 0.995 * n.r_min,
+    }).collect();
+    Some((axe, raccords))
+}
+
+/// Arc de l'axe, avec le dévers et la surlargeur qu'il demande et les longueurs pour les prendre.
+struct Virage { s0: f64, s1: f64, k: f64, entree: f64, sortie: f64, devers: Option<f64>, sl: f64 }
+
+/// Dévers et surlargeur se prennent sur la clothoïde ; sans elle, dans l'alignement voisin.
+fn virages(axe: &Axe, raccords: &[Raccord], g: &Reglages) -> Vec<Virage> {
+    let e = axe.elements();
+    let mut out: Vec<Virage> = Vec::new();
+    for (i, x) in e.iter().enumerate().filter(|(_, x)| x.k0 == x.k1 && x.k0 != 0.0) {
+        let (r, fin) = (1.0 / x.k0.abs(), x.s + x.l);
+        let clothoide = |j: Option<usize>| j.and_then(|j| e.get(j)).filter(|y| y.k0 != y.k1).map(|y| y.l);
+        let sans = g.voie.clothoide(r, g.chaussee).max(15.0);
+        let sortie = clothoide(Some(i + 1)).unwrap_or(sans);
+        if let Some(v) = out.last_mut().filter(|v| (v.k - x.k0).abs() < 1e-9 && x.s - v.s1 < 1e-3) { (v.s1, v.sortie) = (fin, sortie); continue; }
+        let entree = clothoide(i.checked_sub(1)).unwrap_or(sans);
+        out.push(Virage { s0: x.s, s1: fin, k: x.k0, entree, sortie, devers: g.voie.devers(r, g.chaussee), sl: g.voie.surlargeur(r, g.chaussee) });
+    }
+    for v in &mut out {
+        if let Some(q) = raccords.iter().find(|q| q.r > 0.0 && q.s > v.s0 - 1e-6 && q.s < v.s1 + 1e-6) { v.sl = q.sl; }
+    }
+    // Deux virages rapprochés se partagent la distance qui les sépare.
+    for i in 1..out.len() {
+        let (libre, total) = (out[i].s0 - out[i - 1].s1, out[i - 1].sortie + out[i].entree);
+        if total > libre { let f = libre / total; out[i - 1].sortie *= f; out[i].entree *= f; }
+    }
+    out
 }
 
 /// Abscisses des profils : limites d'éléments, et un pas qui se resserre dans les petits rayons.
@@ -203,23 +306,26 @@ fn abscisses(axe: &Axe) -> Vec<f64> {
     out
 }
 
-/// Pentes transversales, de l'axe vers la gauche et vers la droite. Le dévers se prend sur la clothoïde.
-fn devers(g: &Reglages, k: f64, k_max: f64) -> [f64; 2] {
-    let toit = [-g.devers; 2];
-    let Some(plein) = (k_max.abs() > 1e-9).then(|| g.voie.devers(1.0 / k_max.abs())).flatten() else { return toit };
-    let t = (k / k_max).clamp(0.0, 1.0);
-    let interieur = -g.devers - (plein - g.devers).max(0.0) * t;
-    let exterieur = -g.devers + (plein + g.devers) * t;
-    if k_max > 0.0 { [interieur, exterieur] } else { [exterieur, interieur] }
+/// Pentes transversales et rives, à gauche et à droite de l'axe.
+fn plateforme(g: &Reglages, virages: &[Virage], s: f64) -> ([f64; 2], [f64; 2]) {
+    let part = |v: &Virage| {
+        let (d, l) = if s < v.s0 { (v.s0 - s, v.entree) } else { (s - v.s1, v.sortie) };
+        if d <= 1e-6 { 1.0 } else if d < l { 1.0 - d / l } else { 0.0 }
+    };
+    let (mut pentes, mut rives) = ([-g.devers; 2], [g.chaussee / 2.0; 2]);
+    let Some((v, t)) = virages.iter().map(|v| (v, part(v))).max_by(|a, b| a.1.total_cmp(&b.1)).filter(|(_, t)| *t > 0.0) else { return (pentes, rives) };
+    let (interieur, exterieur) = if v.k > 0.0 { (0, 1) } else { (1, 0) };
+    rives[interieur] += v.sl * t;
+    if let Some(plein) = v.devers {
+        pentes[interieur] -= (plein - g.devers).max(0.0) * t;
+        pentes[exterieur] += (plein + g.devers) * t;
+    }
+    (pentes, rives)
 }
 
-fn lire_profils(axe: &Axe, relief: &Relief, g: &Reglages) -> Option<Vec<Profil>> {
-    // Courbure de l'arc que chaque élément prépare ou prolonge.
-    let e = axe.elements();
-    let pleine: Vec<f64> = e.iter().map(|x| if x.k0.abs() > x.k1.abs() { x.k0 } else { x.k1 }).collect();
+fn lire_profils(axe: &Axe, virages: &[Virage], relief: &Relief, g: &Reglages) -> Option<Vec<Profil>> {
     abscisses(axe).into_iter().map(|s| {
         let q = axe.en(s);
-        let i = e.partition_point(|x| x.s <= s).saturating_sub(1);
         let (sin, cos) = q.a.sin_cos();
         // Côté intérieur, un profil ne dépasse pas le centre de la courbe.
         let limite = if q.k.abs() > 1e-9 { 0.95 / q.k.abs() } else { f64::MAX };
@@ -234,7 +340,8 @@ fn lire_profils(axe: &Axe, relief: &Relief, g: &Reglages) -> Option<Vec<Profil>>
         tn.push(centre);
         tn.extend(bras(1.0));
         let decape = tn.iter().map(|p| P { d: p.d, z: p.z - g.decapage }).collect();
-        Some(Profil { s, x: q.x, y: q.y, a: q.a, k: q.k, devers: devers(g, q.k, pleine[i]), tn, decape, z_tn: centre.z })
+        let (devers, rive) = plateforme(g, virages, s);
+        Some(Profil { s, x: q.x, y: q.y, a: q.a, k: q.k, devers, rive, tn, decape, z_tn: centre.z })
     }).collect()
 }
 
@@ -292,7 +399,7 @@ fn ligne_rouge(o: &Ossature, p: &[SommetProjet], profils: &[Profil], g: &Reglage
         if let Some(v) = p[o.cote[j]].p { ajouter(&mut base, &[(j, -1.0), (j + 1, 1.0)], v * l(j), FERME); }
     }
     // Une pente trop forte est rappelée à la limite ; elle se libère dès que le reste du profil la fait redescendre.
-    let max = g.voie.norme().pente;
+    let max = g.voie.norme(g.chaussee).pente;
     let mut active = vec![0i8; n - 1];
     let mut z = resoudre(base.clone(), n);
     for _ in 0..40 {
@@ -348,9 +455,9 @@ struct Coupe { projet: [P; 7], deblai: [bool; 2], /// Talus qui n'atteint pas le
     ouvert: [bool; 2] }
 
 fn coupe(q: &Profil, z: f64, g: &Reglages) -> Coupe {
-    let (rive, bord) = (g.chaussee / 2.0, g.chaussee / 2.0 + g.accotement);
     let demi = |cote: Cote| {
-        let (sens, v) = if cote == Cote::Gauche { (-1.0, q.devers[0]) } else { (1.0, q.devers[1]) };
+        let (sens, i) = if cote == Cote::Gauche { (-1.0, 0) } else { (1.0, 1) };
+        let (v, rive, bord) = (q.devers[i], q.rive[i], q.rive[i] + g.accotement);
         let r = P { d: sens * rive, z: z + v * rive };
         let b = P { d: sens * bord, z: r.z + v.min(-0.04) * g.accotement };
         match entree_en_terre(&q.tn, b, cote, g.talus_deblai, g.talus_remblai) {
@@ -403,14 +510,16 @@ fn au_cm(v: f64) -> f64 { (v * 100.0).round() / 100.0 }
 /// `None` : moins de deux sommets distincts.
 pub fn etudier(d: &Demande, relief: &Relief) -> Option<(Plan, Option<Etude>)> {
     let g = &d.reglages;
-    let norme = g.voie.norme();
+    let norme = g.voie.norme(g.chaussee);
     let (axe, raccords) = batir_axe(&d.sommets, g)?;
-    let mut plan = Plan { longueur: axe.longueur(), raccords, ..Default::default() };
+    let mut plan = Plan { longueur: axe.longueur(), r_min: norme.r_min, raccords, ..Default::default() };
     plan.axe = abscisses(&axe).into_iter().map(|s| { let q = axe.en(s); [au_cm(q.x), au_cm(q.y)] }).collect();
-    let Some(profils) = lire_profils(&axe, relief, g) else { return Some((plan, None)) };
+    let virages = virages(&axe, &plan.raccords, g);
+    let Some(profils) = lire_profils(&axe, &virages, relief, g) else { return Some((plan, None)) };
     plan.relief = true;
 
-    let o = ossature(axe.milieux(), &d.sommets, &norme);
+    let milieux: Vec<f64> = plan.raccords.iter().map(|r| r.s).collect();
+    let o = ossature(&milieux, &d.sommets, &norme);
     let essai = |h: f64| {
         let z = ligne_rouge(&o, &d.sommets, &profils, g, h);
         let pl = paraboles(&o, &z, &norme);
@@ -477,6 +586,7 @@ fn alerter(plan: &mut Plan, d: &Demande, n: &Norme) {
     let mut a = Vec::new();
     for r in &plan.raccords {
         if r.court { a.push(Alerte { s: r.s, texte: if r.r > 0.0 { format!("Rayon de {:.0} m, minimum {:.0} m", r.r, n.r_min) } else { "Angle sans raccordement".into() } }); }
+        else if r.serre { a.push(Alerte { s: r.s, texte: "Lacet trop fermé, ses branches se chevauchent".into() }); }
         else if r.reduit { a.push(Alerte { s: r.s, texte: format!("Rayon ramené à {:.0} m, faute de place", r.r) }); }
     }
     for p in &plan.pentes {
