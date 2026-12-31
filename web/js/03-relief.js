@@ -5,11 +5,34 @@ const MODELES = [
 ];
 const Z_RELIEF = 15.5, MARGE = 130; // zoom où le relief de la vue est lu ; terrain lu autour de l'axe (m)
 let zone = null;      // { x0, y0, x1, y1 } en Mercator
-let repere = null;    // origine Mercator et échelle du repère local
+let repere = null;    // repère local du calcul : voir creerRepere
 let releve = null;    // grille d'altitudes : { o, pas, nx, z }, du sud au nord
 let courbes = null, tracesCourbes = null, etatRelief = "", lecture = 0, attente = 0;
-const versLocal = ([x, y]) => [(x - repere.o[0]) * repere.k, (y - repere.o[1]) * repere.k];
-const deLocal = ([x, y]) => [x / repere.k + repere.o[0], y / repere.k + repere.o[1]];
+// Lambert-93 (IGN, RGF93) : le projet se calcule dans ces coordonnées, à une origine près, et s'exporte donc sans conversion.
+const L93 = { n: 0.725607765053267, c: 11754255.4261, x: 700000, y: 12655612.0499, e: 0.0818191910428158 };
+function versLambert(lon, lat) {
+  const s = Math.sin(lat * Math.PI / 180), q = Math.atanh(s) - L93.e * Math.atanh(L93.e * s), r = L93.c * Math.exp(-L93.n * q), g = L93.n * (lon - 3) * Math.PI / 180;
+  return [L93.x + r * Math.sin(g), L93.y - r * Math.cos(g)];
+}
+function deLambert(x, y) {
+  const dx = x - L93.x, dy = L93.y - y, q = -Math.log(Math.hypot(dx, dy) / L93.c) / L93.n; let s = Math.tanh(q);
+  for (let i = 0; i < 6; i++) s = Math.tanh(q + L93.e * Math.atanh(L93.e * s));
+  return [3 + Math.atan(dx / dy) / L93.n * 180 / Math.PI, Math.asin(s) * 180 / Math.PI];
+}
+// Repère local autour d'un point de la carte. `vers` et `de` : depuis et vers Mercator. `l` : le point en local. `m` : passage
+// linéaire vers Mercator, pour dessiner. `k` : mètres par unité Mercator. Hors de France métropolitaine, un plan local remplace le Lambert-93.
+function creerRepere(o) {
+  const [lon, lat] = deMerc(...o), lambert = lon > -6 && lon < 10.5 && lat > 41 && lat < 51.5, r = { o, lambert };
+  if (lambert) {
+    r.o93 = versLambert(lon, lat).map((v) => Math.round(v / 100) * 100);
+    r.vers = ([x, y]) => { const p = versLambert(...deMerc(x, y)); return [p[0] - r.o93[0], p[1] - r.o93[1]]; };
+    r.de = ([x, y]) => versMerc(...deLambert(x + r.o93[0], y + r.o93[1]));
+  } else { const k = cosLat(o[1]); r.vers = ([x, y]) => [(x - o[0]) * k, (y - o[1]) * k]; r.de = ([x, y]) => [x / k + o[0], y / k + o[1]]; }
+  r.l = r.vers(o); const d = 200, pente = (u, v) => { const a = r.de([r.l[0] + u, r.l[1] + v]), b = r.de([r.l[0] - u, r.l[1] - v]); return [(a[0] - b[0]) / 2 / d, (a[1] - b[1]) / 2 / d]; };
+  r.m = [...pente(d, 0), ...pente(0, d)]; r.k = 1 / Math.hypot(r.m[0], r.m[1]);
+  return r;
+}
+const versLocal = (p) => repere.vers(p), deLocal = (p) => repere.de(p);
 const contient = (a, b) => a && a.x0 <= b.x0 && a.y0 <= b.y0 && a.x1 >= b.x1 && a.y1 >= b.y1;
 
 function zoneUtile() {
@@ -27,7 +50,7 @@ async function lireRelief() {
   const n = ++lecture, m = 0.1 * Math.max(u.x1 - u.x0, u.y1 - u.y0), z = { x0: u.x0 - m, y0: u.y0 - m, x1: u.x1 + m, y1: u.y1 + m };
   etatRelief = "Lecture du relief"; inviter();
   try {
-    const o = [(z.x0 + z.x1) / 2, (z.y0 + z.y1) / 2], r = { o, k: cosLat(o[1]) }, grille = await telecharger(z, r);
+    const o = [(z.x0 + z.x1) / 2, (z.y0 + z.y1) / 2], r = creerRepere(o), grille = await telecharger(z, r);
     if (n !== lecture) return;
     etatRelief = grille ? "" : "L'IGN n'a pas de relief ici";
     zone = z;
@@ -49,12 +72,23 @@ async function telecharger(z, r) {
     if (!rep.ok) throw new Error("HTTP " + rep.status);
     const lu = new Float32Array(await rep.arrayBuffer()), part = lu.reduce((s, a) => s + (a > -500), 0) / lu.length;
     if (part > (mieux ? mieux.part + 0.1 : 0)) {
-      const local = (lon, lat) => { const [x, y] = versMerc(lon, lat); return [(x - r.o[0]) * r.k, (y - r.o[1]) * r.k]; };
-      const o = local((i0 + 0.5) * d - 180, 90 - (j1 - 0.5) * d), e = local((i1 - 0.5) * d - 180, 90 - (j0 + 0.5) * d), alt = new Float32Array(lu.length);
-      for (let j = 0; j < ny; j++) alt.set(lu.subarray((ny - 1 - j) * nx, (ny - j) * nx), j * nx); // du sud au nord
-      mieux = { part, o, pas: [(e[0] - o[0]) / (nx - 1), (e[1] - o[1]) / (ny - 1)], nx, z: alt };
+      mieux = { part, ...redresser(lu, nx, ny, (i, j) => versMerc((i0 + 0.5 + i) * d - 180, 90 - (j0 + 0.5 + j) * d), ([x, y]) => { const [lon, lat] = deMerc(x, y); return [(lon + 180) / d - i0 - 0.5, (90 - lat) / d - j0 - 0.5]; }, r) };
     }
     if (part > 0.9) break;
   }
   return mieux;
+}
+// Grille du service, en degrés et du nord au sud, relue aux nœuds d'une grille du repère local, du sud au nord.
+function redresser(lu, nx, ny, lieu, rang, r) {
+  const C = [[0, 0], [nx - 1, 0], [0, ny - 1], [nx - 1, ny - 1]].map((c) => r.vers(lieu(...c))), X = C.map((c) => c[0]), Y = C.map((c) => c[1]), o = [Math.min(...X), Math.min(...Y)];
+  const pas = [dist(C[0], C[1]) / (nx - 1), dist(C[0], C[2]) / (ny - 1)], mx = Math.floor((Math.max(...X) - o[0]) / pas[0]) + 1, my = Math.floor((Math.max(...Y) - o[1]) / pas[1]) + 1, z = new Float32Array(mx * my).fill(NaN);
+  // Position exacte tous les 32 nœuds, interpolée entre eux.
+  const P = 32, bx = Math.ceil(mx / P) + 1, B = []; for (let j = 0; j <= my + P; j += P) for (let i = 0; i < bx; i++) B.push(rang(r.de([o[0] + i * P * pas[0], o[1] + j * pas[1]])));
+  for (let j = 0; j < my; j++) for (let i = 0; i < mx; i++) {
+    const a = i / P | 0, b = j / P | 0, s = i / P - a, t = j / P - b, q = b * bx + a, au = (c) => (B[q][c] * (1 - s) + B[q + 1][c] * s) * (1 - t) + (B[q + bx][c] * (1 - s) + B[q + bx + 1][c] * s) * t, u = au(0), v = au(1);
+    if (u < 0 || v < 0 || u > nx - 1 || v > ny - 1) continue;
+    const m = Math.min(nx - 2, u | 0), n = Math.min(ny - 2, v | 0), e = u - m, f = v - n, k = n * nx + m, w = [lu[k], lu[k + 1], lu[k + nx], lu[k + nx + 1]]; if (Math.min(...w) < -500) continue;
+    z[j * mx + i] = (w[0] * (1 - e) + w[1] * e) * (1 - f) + (w[2] * (1 - e) + w[3] * e) * f;
+  }
+  return { o, pas, nx: mx, z };
 }

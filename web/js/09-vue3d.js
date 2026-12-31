@@ -80,14 +80,14 @@ class Vue3D {
   peindre(B) {
     const [x0, y0, x1, y1] = B, k = Math.min((this.tactile ? 2048 : 4096) / Math.max(x1 - x0, y1 - y0), 12), c = document.createElement("canvas"), g = c.getContext("2d");
     c.width = Math.round((x1 - x0) * k); c.height = Math.round((y1 - y0) * k); g.fillStyle = "#EDEEEA"; g.fillRect(0, 0, c.width, c.height);
-    const local = () => g.setTransform(k, 0, 0, -k, -x0 * k, y1 * k), [a, b] = [deLocal([x0, y1]), deLocal([x1, y0])];
+    const local = () => g.setTransform(k, 0, 0, -k, -x0 * k, y1 * k), K = [[x0, y0], [x1, y0], [x1, y1], [x0, y1]].map(deLocal), a = [Math.min(...K.map((p) => p[0])), Math.max(...K.map((p) => p[1]))], b = [Math.max(...K.map((p) => p[0])), Math.min(...K.map((p) => p[1]))];
     for (const L of [FONDS[calques.fond], calques.cadastre && CADASTRE]) if (L) {
       const z = Math.min(L.max, Math.max(12, Math.ceil(Math.log2(2 * DEMI / 256 * k * repere.k)))), n = 2 ** z, cote = 2 * DEMI / n;
       for (let ty = Math.floor((DEMI - a[1]) / cote); ty <= Math.floor((DEMI - b[1]) / cote); ty++) for (let tx = Math.floor((a[0] + DEMI) / cote); tx <= Math.floor((b[0] + DEMI) / cote); tx++) {
-        const im = this.tuile(L, z, tx, ty); if (!im.pret) continue; const p = versLocal([tx * cote - DEMI, DEMI - ty * cote]), d = cote * repere.k * k; g.drawImage(im, (p[0] - x0) * k, (y1 - p[1]) * k, d + 0.5, d + 0.5);
+        const im = this.tuile(L, z, tx, ty); if (!im.pret) continue; const [p, q, r] = [[0, 0], [1, 0], [0, 1]].map(([i, j]) => { const c = versLocal([(tx + i) * cote - DEMI, DEMI - (ty + j) * cote]); return [(c[0] - x0) * k, (y1 - c[1]) * k]; }), c = 256; g.setTransform((q[0] - p[0]) / c, (q[1] - p[1]) / c, (r[0] - p[0]) / c, (r[1] - p[1]) / c, p[0], p[1]); g.drawImage(im, 0, 0, c + 0.4, c + 0.4);
       }
     }
-    if (calques.courbes && courbes) { local(); const f = tracerCourbes(), clair = calques.fond === "photo"; g.strokeStyle = clair ? "rgba(255, 255, 255, .75)" : "rgba(122, 67, 19, .7)"; for (const [i, l] of [[0, 0.18], [1, 0.4]]) { g.lineWidth = Math.max(l, (i ? 2 : 1) / k); g.stroke(f[i]); } }
+    g.setTransform(1, 0, 0, 1, 0, 0); if (calques.courbes && courbes) { local(); const f = tracerCourbes(), clair = calques.fond === "photo"; g.strokeStyle = clair ? "rgba(255, 255, 255, .75)" : "rgba(122, 67, 19, .7)"; for (const [i, l] of [[0, 0.18], [1, 0.4]]) { g.lineWidth = Math.max(l, (i ? 2 : 1) / k); g.stroke(f[i]); } }
     local(); g.globalCompositeOperation = "destination-out"; g.lineWidth = 0.05; g.lineJoin = "round"; g.fill(this.trou); g.stroke(this.trou);
     return c;
   }
@@ -161,7 +161,8 @@ class Vue3D {
   }
   aller(vers, ms, fin) { if (!ms || matchMedia("(prefers-reduced-motion: reduce)").matches) { Object.assign(this.vue, vers); this.cible = null; fin && fin(); } else this.cible = { de: { ...this.vue }, vers, ms, fin }; this.rendre(); }
   // La pose qui montre la même chose que le plan : à la verticale, le nord en haut, à la même échelle.
-  aplomb() { const m = versLocal([vue.x, vue.y]); return { x: m[0], y: m[1], z: this.au(...m), s: 1 / (repere.k * parPixel()), az: Math.round(this.vue.az / (2 * Math.PI)) * 2 * Math.PI, el: 1.5705, mx: 0, my: 0 }; }
+  // Le nord de la carte et celui du Lambert-93 diffèrent de quelques degrés.
+  aplomb() { const m = versLocal([vue.x, vue.y]), n = versLocal([vue.x, vue.y + 100]), nord = Math.atan2(m[0] - n[0], n[1] - m[1]); return { x: m[0], y: m[1], z: this.au(...m), s: 1 / (repere.k * parPixel()), az: nord + Math.round((this.vue.az - nord) / (2 * Math.PI)) * 2 * Math.PI, el: 1.5705, mx: 0, my: 0 }; }
   // Le projet entier dans la partie libre de l'écran, vu depuis l'aval.
   cadrer(anime) {
     const S = plan.stations, P = S.flatMap((s) => [s.q[0], s.q[6]]), B = this.B, c = [(B[0] + B[2]) / 2, (B[1] + B[3]) / 2], e = 30, g = [this.au(c[0] + e, c[1]) - this.au(c[0] - e, c[1]), this.au(c[0], c[1] + e) - this.au(c[0], c[1] - e)];
@@ -211,7 +212,7 @@ async function ouvrir3D() {
     try { vue3 = new Vue3D(await import("three"), $("#vue3d")); } catch (e) { signaler(navigator.onLine ? "Cet appareil n'affiche pas la 3D" : "La vue 3D a besoin d'internet à sa première ouverture"); }
     b.removeAttribute("aria-busy"); if (!vue3 || !complet()) return;
   }
-  EN3D = true; $("#vue3d").hidden = false; majVues(); vue3.taille(); vue3.suivre(true); Object.assign(vue3.vue, vue3.aplomb(), { az: 0 }); vue3.cadrer(true);
+  EN3D = true; $("#vue3d").hidden = false; majVues(); vue3.taille(); vue3.suivre(true); vue3.vue.az = 0; Object.assign(vue3.vue, vue3.aplomb()); vue3.cadrer(true);
 }
 function quitter3D(anime) {
   if (!EN3D) return;

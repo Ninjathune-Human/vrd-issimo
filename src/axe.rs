@@ -55,7 +55,8 @@ pub fn tangente(r: f64, lc: f64, phi: f64) -> f64 {
 }
 
 impl Element {
-    fn en(&self, u: f64) -> Repere { parcourir(self.depart, self.l, self.k0, self.k1, u) }
+    /// Repère à la distance `u` du début de l'élément.
+    pub fn en(&self, u: f64) -> Repere { parcourir(self.depart, self.l, self.k0, self.k1, u) }
 }
 
 impl Axe {

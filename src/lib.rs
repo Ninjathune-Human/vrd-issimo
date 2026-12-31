@@ -3,6 +3,7 @@
 //! Courbure k > 0 : virage à gauche.
 
 pub mod axe;
+pub mod export;
 pub mod long;
 pub mod projet;
 pub mod relief;
@@ -80,4 +81,13 @@ struct EnTravers { s: f64 }
 #[no_mangle]
 pub unsafe extern "C" fn travers_json(p: *const u8, n: usize) -> *const u8 {
     appel(p, n, |d: EnTravers| ETUDE.with(|e| e.borrow().as_ref().map(|e| e.travers(d.s))))
+}
+
+/// Texte du fichier LandXML ou DXF du dernier projet calculé.
+///
+/// # Safety
+/// `p` doit pointer vers `n` octets lisibles.
+#[no_mangle]
+pub unsafe extern "C" fn exporter_json(p: *const u8, n: usize) -> *const u8 {
+    appel(p, n, |d: export::Export| ETUDE.with(|e| RELIEF.with(|r| e.borrow().as_ref().map(|e| export::exporter(&d, e, &r.borrow())))))
 }

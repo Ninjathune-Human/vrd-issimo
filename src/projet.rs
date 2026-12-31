@@ -366,7 +366,7 @@ struct Profil { s: f64, x: f64, y: f64, a: f64, /// Courbure, et pentes transver
 
 /// Dernier projet calculé, pour lire ses profils en travers.
 pub struct Etude { profils: Vec<Profil>, z: Vec<(f64, f64)>, reglages: Reglages, /// Axe en plan et ligne rouge exacts, droites et courbes alternées.
-    pub axe: Axe, pub long: Vec<SommetLong> }
+    pub axe: Axe, pub long: Vec<SommetLong>, pub stations: Vec<Station>, pub tabulation: Vec<Tabule> }
 
 #[derive(Serialize)]
 pub struct Travers { pub s: f64, pub z: f64, pub tn: Vec<P2>, pub projet: Vec<P2>, pub arase: Vec<P2>, pub deblai: f64, pub remblai: f64 }
@@ -609,7 +609,8 @@ fn abscisses(axe: &Axe, demandees: &[f64]) -> Vec<f64> {
     let mut out = vec![0.0];
     for e in axe.elements() {
         let r = 1.0 / e.k0.abs().max(e.k1.abs()).max(1e-9);
-        let n = (e.l / pas.min((r / 8.0).max(1.5))).ceil();
+        // Un centimètre d'écart au plus entre un arc et sa corde.
+        let n = (e.l / pas.min((0.08 * r).sqrt().max(0.8))).ceil();
         out.extend((1..=n as usize).map(|i| e.s + e.l * i as f64 / n));
     }
     out.dedup_by(|b, a| *b - *a < 0.05);
@@ -979,7 +980,7 @@ pub fn etudier(d: &Demande, relief: &Relief) -> Option<(Plan, Option<Etude>)> {
     let (axe, raccords) = batir_axe(&d.sommets, g)?;
     let pente_lacet = raccords.iter().find(|r| r.lacet).map(|r| pente_lacet(r, g, &norme));
     let mut plan = Plan { longueur: axe.longueur(), pente_lacet, r_min: norme.r_min, pente_max: norme.pente, arret: norme.arret, saillant: norme.saillant, rentrant: norme.rentrant, raccords, ..Default::default() };
-    plan.axe = abscisses(&axe, &[]).into_iter().map(|s| { let q = axe.en(s); [au_cm(q.x), au_cm(q.y)] }).collect();
+    plan.axe = abscisses(&axe, &[]).into_iter().map(|s| { let q = axe.en(s); [au_dixieme(q.x), au_dixieme(q.y)] }).collect();
     let virages = virages(&axe, &plan.raccords, g);
     let au_droit = |q: P2| axe.projeter(Point { x: q[0], y: q[1] }).0;
     plan.passages = d.passages.iter().map(|q| au_droit([q.x, q.y])).collect();
@@ -1066,7 +1067,8 @@ pub fn etudier(d: &Demande, relief: &Relief) -> Option<(Plan, Option<Etude>)> {
     }
     plan.alertes.sort_by(|a, b| a.s.total_cmp(&b.s));
     courbes_projet(&mut plan, d.equidistance, d.maitresse);
-    Some((plan, Some(Etude { profils, z: cotes, reglages: g.clone(), long: sommets_utiles(pl), axe })))
+    let (stations, tabulation) = (plan.stations.clone(), plan.tabulation.clone());
+    Some((plan, Some(Etude { profils, z: cotes, reglages: g.clone(), long: sommets_utiles(pl), axe, stations, tabulation })))
 }
 
 /// Ligne rouge sans les sommets où la pente ne change pas.

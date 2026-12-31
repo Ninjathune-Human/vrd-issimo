@@ -425,3 +425,24 @@ fn droites_et_courbes_alternees() {
     }
     assert!(lus > 120 && courts < 8, "{lus} projets lus, {courts} pentes de moins de 1 m");
 }
+
+#[test]
+fn export_landxml_et_dxf() {
+    use vrd_issimo::export::{exporter, Export, Format};
+    let r = relief(versant);
+    let mut d = demande(vec![sommet(0.0, 0.0), sommet(150.0, 0.0), sommet(150.0, 90.0), sommet(10.0, 90.0)]);
+    d.reglages.voie = TypeVoie::Montagne;
+    let e = etudier(&d, &r).unwrap().1.unwrap();
+    let texte = |format| exporter(&Export { format, e0: 1_032_500.0, n0: 6_298_800.0, date: "2026-12-31".into(), heure: "10:00:00".into() }, &e, &r);
+    let x = texte(Format::Landxml);
+    // Nord puis est ; un élément par droite et par arc, un cercle par rupture de pente, trois surfaces.
+    assert!(x.contains("<Start>6298800.0000000 1032500.0000000</Start>"));
+    let n = |t: &str| x.matches(t).count();
+    assert_eq!(n("<Line ") + n("<Curve ") + n("<Spiral "), e.axe.elements().len());
+    assert_eq!((n("<PVI>"), n("<CircCurve ")), (2, e.long.len() - 2));
+    assert_eq!(n("<Surface "), 3);
+    assert!(!x.contains("NaN") && !x.contains("inf"));
+    let y = texte(Format::Dxf);
+    assert!(y.starts_with("0\nSECTION\n") && y.ends_with("0\nEOF\n") && !y.contains("NaN"));
+    assert_eq!(y.matches("0\nPOLYLINE\n").count(), y.matches("0\nSEQEND\n").count());
+}

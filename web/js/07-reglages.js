@@ -64,6 +64,11 @@ const coteSection = (s) => (s.gauche && s.droite ? "deux" : s.gauche ? "gauche" 
 const resumerSection = (s, i) => { const [a, b] = plan.sections[i], c = { deux: "Deux côtés", gauche: "Gauche", droite: "Droite" }[coteSection(s)]; return `${c}, ${reperer(a)} à ${reperer(b)}`; };
 
 const ligneRayonLong = (n, o) => (n && n.min ? [ligneNombre({ nom: "Rayon en long", unite: "m", valeur: o.rv, auto: n.r || n.min, decimales: 0, min: 10, max: 50000, aide: `Cercle entre les deux pentes. Au moins ${nb(n.min)} m à ${etat.reglages.vitesse} km/h`, change: (v) => { if (v === undefined) delete o.rv; else o.rv = v; } })] : []);
+function exporter(format) {
+  const [date, heure] = new Date(Date.now() - new Date().getTimezoneOffset() * 6e4).toISOString().slice(0, 19).split("T"), texte = Moteur.appeler("exporter_json", { format, e0: repere.o93[0], n0: repere.o93[1], date, heure });
+  const a = creer("a", { href: URL.createObjectURL(new Blob([texte], { type: format === "dxf" ? "application/dxf" : "application/xml" })), download: format === "dxf" ? "vrd-issimo.dxf" : "vrd-issimo.xml" });
+  a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+}
 const fonction = () => (FONCTIONS.find((f) => f[2] === etat.reglages.chaussee && f[3] === etat.reglages.accotement) || [""])[0];
 function majReglages() {
   const corps = $("#rg-corps"), R = etat.reglages, titre = (t) => creer("h3", { textContent: t }), simple = (cle, o) => ligneNombre({ ...o, valeur: R[cle], change: (v) => { R[cle] = v; } });
@@ -136,6 +141,8 @@ function majReglages() {
       ligneBascule({ nom: "Aux tangences", valeur: T.tangences, aide: "Un profil au début et à la fin de chaque courbe", change: (v) => { T.tangences = v; } }),
       ligneNombre({ nom: "Premier numéro", unite: "", valeur: T.premier, decimales: 0, min: 0, max: 9999, change: (v) => { T.premier = Math.round(v); } }));
     if (complet()) corps.append(creer("div", { className: "actions" }, bouton("Ajouter un point de passage", () => ajouterPassage(curseur === null ? plan.longueur / 2 : curseur))));
+    if (complet() && repere.lambert) corps.append(titre("Export en Lambert-93"),
+      creer("div", { className: "actions" }, Object.assign(bouton("Exporter en LandXML", () => exporter("landxml")), { title: "Axe en plan, courbe projet et surfaces, repris comme objets par Covadis" }), Object.assign(bouton("Exporter en DXF", () => exporter("dxf")), { title: "Polylignes 3D de l'axe, des bords, des talus et des murs, profils et faces 3D" })));
     if (etat.sommets.length) corps.append(creer("div", { className: "actions" }, bouton("Effacer l'axe", () => { viderAxe(); tracer(false); valider(); })));
   }
 }

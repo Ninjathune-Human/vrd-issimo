@@ -2,11 +2,11 @@
 const TEINTES = { deblai: "#E08A2E", remblai: "#2E9C7B", projet: "#D3372C", courbe: "#7A4313", accent: "#0A6FE8", alerte: "#B45309" };
 const police = (t, g = 600) => `${g} ${t}px ${getComputedStyle(document.body).fontFamily}`;
 let etiquettes = []; // pentes affichées, pour les toucher
-const ecranLocal = (p) => versEcran(deLocal(p));
+const ecranLocal = ([x, y]) => { const { o, l, m } = repere, u = x - l[0], v = y - l[1]; return versEcran([o[0] + m[0] * u + m[2] * v, o[1] + m[1] * u + m[3] * v]); };
 function repereLocal() {
-  const e = 1 / (repere.k * parPixel()), o = versEcran(repere.o);
-  ctx.setTransform(DPR * e, 0, 0, -DPR * e, DPR * o[0], DPR * o[1]);
-  return e;
+  const r = DPR / parPixel(), m = repere.m, o = ecranLocal([0, 0]);
+  ctx.setTransform(m[0] * r, -m[1] * r, m[2] * r, -m[3] * r, DPR * o[0], DPR * o[1]);
+  return 1 / (repere.k * parPixel());
 }
 const pixels = () => ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
 const chemin = (L, ferme) => { L.forEach((p, i) => (i ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1]))); if (ferme) ctx.closePath(); };

@@ -22,7 +22,7 @@ function calculer() {
 function calculerPlan() {
   const S = trace && survol ? [...etat.sommets, survol] : etat.sommets;
   plan = null;
-  if (S.length > 1 && !repere) repere = { o: [S[0].x, S[0].y], k: cosLat(S[0].y) };
+  if (S.length > 1 && !repere) repere = creerRepere([S[0].x, S[0].y]);
   if (Moteur.ex && S.length > 1) {
     const local = (s) => { const [x, y] = versLocal([s.x, s.y]); return { ...s, x, y }; };
     plan = Moteur.appeler("projet_json", { sommets: S.map(local), passages: etat.passages.map(local), sections: etat.sections.map((s) => ({ ...s, de: versLocal(s.de), a: versLocal(s.a) })), tabulation: etat.tabulation, reglages: etat.reglages, equidistance: courbes ? courbes.equidistance : 0, maitresse: courbes ? courbes.maitresse : 0 });
