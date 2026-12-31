@@ -524,3 +524,36 @@ fn couches_de_chaussee() {
     let aire = |c: &[[f64; 2]]| (0..c.len()).map(|i| { let (a, b) = (c[i], c[(i + 1) % c.len()]); a[0] * b[1] - b[0] * a[1] }).sum::<f64>().abs() / 2.0;
     assert!((t.couches.iter().map(|c| aire(&c.contour)).sum::<f64>() - 8.0 * 0.46).abs() < 0.01);
 }
+
+/// Montée suivie d'une descente, avec un virage de 60 m juste après la crête.
+fn crete_avant_virage(coordonner: bool) -> Plan {
+    let mut s = vec![sommet(0.0, 0.0), sommet(170.0, 0.0), sommet(300.0, 110.0)];
+    s[1].r = Some(60.0);
+    let mut d = demande(s);
+    d.reglages = Reglages { voie: TypeVoie::Montagne, chaussee: 5.5, vitesse: 40.0, coordonner: Some(coordonner), ..d.reglages };
+    plan(&d, &relief(|x, _| 110.0 - 0.07 * (x - 130.0).abs()))
+}
+
+#[test]
+fn profil_en_long_accorde_aux_virages() {
+    let signale = |p: &Plan, m: &str| p.alertes.iter().any(|a| a.texte.contains(m));
+    let sans = crete_avant_virage(false);
+    assert!(signale(&sans, "Point haut qui cache"), "{:?}", sans.alertes);
+    let avec = crete_avant_virage(true);
+    assert!(!signale(&avec, "Point haut qui cache") && !signale(&avec, "Rayon en long"), "{:?}", avec.alertes);
+    // Dans le virage, au moins 6 fois son rayon.
+    let r = &avec.raccords[1];
+    for n in avec.noeuds.iter().filter(|n| n.r > 0.0 && (n.s - r.s).abs() < 5.0) { assert!(n.r >= 0.99 * 6.0 * r.r, "{n:?}"); }
+}
+
+#[test]
+fn perte_de_trace_signalee() {
+    // Ligne droite : bosse, creux, bosse. À 40 km/h, la route ne doit pas réapparaître à moins de 180 m.
+    let droite = |z: [f64; 3]| {
+        let mut d = demande(vec![sommet(0.0, 0.0), sommet(240.0, 0.0)]);
+        d.passages = [60.0, 120.0, 180.0].iter().zip(z).map(|(x, z)| Passage { x: *x, y: 0.0, z: Some(z), ..Default::default() }).collect();
+        plan(&d, &relief(|_, _| 100.0)).alertes.iter().any(|a| a.texte.contains("Perte de tracé"))
+    };
+    assert!(droite([104.0, 98.0, 104.0]));
+    assert!(!droite([101.0, 101.5, 101.0]));
+}

@@ -17,6 +17,7 @@
 - Axe en plan et ligne rouge alternent toujours une droite et une courbe tangentes, comme Covadis l'attend.
 - Calcul en Lambert-93. Export pour Covadis et AutoCAD : LandXML (axe, courbe projet, surfaces), DXF du plan 3D, du profil en long et des profils types, fiche de reconstruction.
 - La vitesse de circulation donne la distance d'arrêt, donc les rayons des cercles qui raccordent les pentes : saillant pour voir un obstacle de 0,50 m, rentrant pour le confort. Les pentes se choisissent pour leur laisser la place.
+- Coordination du plan et du profil en long (ARP 2022) : rayon en long d'au moins 6 fois celui du virage, points hauts éloignés des entrées de virage, pertes de tracé signalées. Automatique hors desserte et chemin étroit.
 - Une pente bloquée ne bouge plus quand le reste se rééquilibre.
 - Talus réglés par section et par côté. Terre armée, berlinoise, paroi clouée et murs ont un fruit de 1/1000, car Covadis ne lit pas les faces verticales.
 - Couches de chaussée : matériau, épaisseur et largeur de chacune, dessinées en coupe, avec leurs volumes ; accotements métrés à part.
@@ -47,6 +48,7 @@ Outil d'esquisse : les volumes dépendent du relief de l'IGN et ne remplacent ni
 - The design speed sets the stopping distance, hence the radii of the circles joining the gradients: crests for sight of a 0.50 m obstacle, sags for comfort. Gradients are chosen so the circles fit.
 - A locked gradient stays put while the rest rebalances.
 - Side slopes set by section and by side. Reinforced earth, soldier pile, soil-nailed and plain walls use a 1/1000 batter, since Covadis cannot read vertical faces.
+- Horizontal and vertical alignment coordination (ARP 2022): vertical radius at least 6 times the bend radius, crests kept away from bend entries, loss of sight of the road reported.
 - Pavement layers: material, thickness and width of each, drawn in cross-section, with volumes; shoulders measured separately.
 - Long and cross sections, volumes, wall areas, points to review (radii, gradients, slopes that never meet the ground).
 - 3D view: surveyed terrain, cut, fill and roadway, BD TOPO buildings, in red those the project hits.
