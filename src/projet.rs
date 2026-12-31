@@ -1301,7 +1301,7 @@ impl Etude {
         let c = coupe(q, self.z[i], &self.reglages);
         let a = arase(&c, self.reglages.epaisseur());
         let f = surfaces(&q.decape, &a);
-        let paires = |l: &[P]| l.iter().map(|p| [au_cm(p.d), au_cm(p.z)]).collect::<Vec<P2>>();
+        let paires = |l: &[P]| l.iter().map(|p| [au_mm(p.d), au_mm(p.z)]).collect::<Vec<P2>>();
         let (d0, d1) = (c.projet[0].d - 5.0, c.projet[6].d + 5.0);
         let tn: Vec<P> = q.tn.iter().copied().filter(|p| p.d >= d0 && p.d <= d1).collect();
         Travers { s: q.s, z: self.z[i].0, tn: paires(&tn), projet: paires(&c.projet), arase: paires(&a), couches: nappes(&c, &self.reglages), deblai: f.deblai, remblai: f.remblai }

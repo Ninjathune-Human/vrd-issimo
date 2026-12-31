@@ -100,7 +100,6 @@ function volet(cle, nom, resume, ...contenu) {
 function ouvrirVolet(cle) {
   ouvert = cle;
   for (const v of document.querySelectorAll(".volet")) { const oui = v.lastChild.id === "volet-" + cle; v.firstChild.setAttribute("aria-expanded", String(oui)); v.lastChild.inert = !oui; if (oui) v.lastChild.addEventListener("transitionend", () => v.scrollIntoView({ block: "nearest" }), { once: true }); }
-  if (vueProfil !== "tableau") dessinerTravers();
 }
 const fonction = () => (FONCTIONS.find((f) => f[2] === etat.reglages.chaussee && f[3] === etat.reglages.accotement) || [""])[0];
 function majReglages() {
@@ -199,7 +198,7 @@ function majReglages() {
   if ($("#rg-titre").textContent === avant) corps.scrollTop = defile;
 }
 function ouvrirReglages(oui) { $("#rg-tete").setAttribute("aria-expanded", String(oui)); $("#rg-corps").hidden = !oui; $("#reglages").classList.toggle("ouvert", oui); }
-$("#rg-tete").addEventListener("click", () => { if (choix) choisir(null); else { ouvrirReglages($("#rg-corps").hidden); if (vueProfil !== "tableau") dessinerTravers(); } });
+$("#rg-tete").addEventListener("click", () => { if (choix) choisir(null); else ouvrirReglages($("#rg-corps").hidden); });
 
 function majOutils() {
   $("#b-axe").lastElementChild.textContent = trace ? "Terminer" : etat.sommets.length ? "Prolonger" : "Tracer l'axe";
