@@ -32,6 +32,8 @@ function dessinerLong() {
   const X = (s) => g0 + s / plan.longueur * (d0 - g0), Y = (z) => bas - (z - z0) / (z1 - z0) * (bas - haut);
   echelle = { X, Y, S: (x) => Math.max(0, Math.min(plan.longueur, (x - g0) / (d0 - g0) * plan.longueur)), Z: (y) => z0 + (bas - y) / (bas - haut) * (z1 - z0), z: [z0, z1] };
   graduer(g, d0, h, z0, z1, Y, g0);
+  // Lignes de rappel : de chaque profil tabulé au plus haut du terrain et du projet.
+  g.beginPath(); for (const { s } of plan.tabulation) { const q = surAxe(s), x = X(s); g.moveTo(x, bas); g.lineTo(x, Y(Math.max(q.z, q.tn))); } g.strokeStyle = couleur("rappel"); g.lineWidth = 1; g.stroke();
   const tn = S.map((s) => [X(s.s), Y(s.tn)]), pr = S.map((s) => [X(s.s), Y(s.z)]);
   entre(g, tn, pr, h);
   ligneDe(g, tn); g.strokeStyle = couleur("terrain"); g.lineWidth = 1.5; g.stroke(); 
@@ -64,7 +66,7 @@ function dessinerLong() {
   for (const n of plan.noeuds.filter((n) => n.a > n.de).sort((a, b) => court(b) - court(a) || b.a - b.de - a.a + a.de)) {
     g.font = police(11, court(n) ? 700 : 600); const t = "R " + nb(n.r), l = g.measureText(t).width, x = Math.max(g0 + l / 2, Math.min(d0 - l / 2, X(n.s))), dessus = n.zs > n.z, y = Math.max(haut + 8, Math.min(bas - 4, Y(n.z) + (dessus ? -13 : 21)));
     if ((X(n.a) - X(n.de) < 10 && !court(n)) || places.some((q) => Math.abs(q.x - x) < (q.l + l) / 2 + 6 && Math.abs(q.y - y) < 13)) continue; places.push({ x, y, l });
-    g.lineJoin = "round"; g.lineWidth = 3; g.strokeStyle = couleur("plein"); g.strokeText(t, x, y); g.fillStyle = couleur(court(n) ? "alerte" : "texte"); g.fillText(t, x, y);
+    g.lineJoin = "round"; g.lineWidth = 2; g.strokeStyle = couleur("plein"); g.strokeText(t, x, y); g.fillStyle = couleur(court(n) ? "alerte" : "texte"); g.fillText(t, x, y);
   }
   if (curseur !== null) {
     const c = surAxe(curseur), x = X(curseur), t = `Projet ${nb(c.z, 2)}   Terrain ${nb(c.tn, 2)}`; g.beginPath(); g.moveTo(x, haut - 4); g.lineTo(x, bas); g.strokeStyle = couleur("accent"); g.lineWidth = 1.5; g.stroke();

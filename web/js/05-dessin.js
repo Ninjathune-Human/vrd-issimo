@@ -54,7 +54,7 @@ function altitudes() {
       const x = (a[0] + b[0]) / 2, y = (a[1] + b[1]) / 2;
       if (x < 0 || x > W || y < 0 || y > H || posees.some((p) => Math.hypot(p[0] - x, p[1] - y) < 60)) continue;
       posees.push([x, y]); let g = Math.atan2(b[1] - a[1], b[0] - a[0]); if (Math.abs(g) > Math.PI / 2) g += Math.PI;
-      ctx.save(); ctx.translate(x, y); ctx.rotate(g); ctx.lineWidth = 3; ctx.strokeStyle = "rgba(255, 255, 255, .85)"; ctx.strokeText(nb(c.z), 0, 0); ctx.fillStyle = TEINTES.courbe; ctx.fillText(nb(c.z), 0, 0); ctx.restore();
+      ctx.save(); ctx.translate(x, y); ctx.rotate(g); ctx.lineWidth = 2; ctx.strokeStyle = "rgba(255, 255, 255, .85)"; ctx.strokeText(nb(c.z), 0, 0); ctx.fillStyle = TEINTES.courbe; ctx.fillText(nb(c.z), 0, 0); ctx.restore();
     }
   }
 }
@@ -130,7 +130,7 @@ function dessinerAxe() {
   });
 }
 function ecrire(t, [x, y], couleur, taille = 12) {
-  ctx.font = police(taille); ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.lineJoin = "round"; ctx.lineWidth = 4; ctx.strokeStyle = "rgba(255, 255, 255, .9)"; ctx.strokeText(t, x, y); ctx.fillStyle = couleur; ctx.fillText(t, x, y);
+  ctx.font = police(taille); ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.lineJoin = "round"; ctx.lineWidth = 2.8; ctx.strokeStyle = "#FFF"; ctx.strokeText(t, x, y); ctx.fillStyle = couleur; ctx.fillText(t, x, y);
 }
 // Poignée du rayon : au centre d'un lacet, au milieu d'un arc, ou un peu plus loin sur la bissectrice quand l'arc touche presque le sommet.
 function bissectrice(i) {

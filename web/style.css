@@ -1,7 +1,7 @@
 :root {
   --police: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", "Segoe UI", system-ui, sans-serif;
   --accent: #0A6FE8; --sur-accent: #FFF; --texte: #111614; --texte-2: rgba(17, 22, 20, .66);
-  --filet: rgba(17, 22, 20, .12); --verre: rgba(250, 252, 251, .92); --plein: #FFF; --creux: rgba(17, 22, 20, .06);
+  --filet: rgba(17, 22, 20, .12); --rappel: rgba(17, 22, 20, .26); --verre: rgba(250, 252, 251, .92); --plein: #FFF; --creux: rgba(17, 22, 20, .06);
   --ombre: 0 12px 36px rgba(16, 28, 22, .18); --alerte: #B45309;
   --deblai: #E08A2E; --remblai: #2E9C7B; --terrain: #8A4F1D; --projet: #D3372C; --droite: #16A34A; --arc: #00AEDB;
   --h: 36px; --c: 28px; --pas: 36px; --bord: 12px;
@@ -10,7 +10,7 @@
 @media (prefers-color-scheme: dark) {
   :root {
     --accent: #3D95FF; --sur-accent: #06182E; --texte: #EEF3F0; --texte-2: rgba(238, 243, 240, .68);
-    --filet: rgba(238, 243, 240, .16); --verre: rgba(26, 31, 29, .92); --plein: #333A37; --creux: rgba(0, 0, 0, .28);
+    --filet: rgba(238, 243, 240, .16); --rappel: rgba(238, 243, 240, .3); --verre: rgba(26, 31, 29, .92); --plein: #333A37; --creux: rgba(0, 0, 0, .28);
     --ombre: 0 12px 36px rgba(0, 0, 0, .45); --alerte: #FFB057; --terrain: #D79A66; --projet: #FF6A5E; --droite: #3DDC84; --arc: #35D3FF;
     color-scheme: dark;
   }
