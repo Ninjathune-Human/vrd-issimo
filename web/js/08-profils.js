@@ -90,7 +90,7 @@ function dessinerTravers() {
   const f = preparer(cTravers); if (!f || !complet()) return;
   const t = Moteur.appeler("travers_json", { s: profilMontre() }); if (!t) return;
   // Pendant le réglage des couches, la coupe se resserre sur la chaussée et étire les hauteurs.
-  const pres = !!choix && (choix.type === "couches" || choix.type === "couche") && t.couches.length > 0, contours = t.couches.flatMap((c) => c.contour);
+  const pres = (choix ? choix.type === "couche" : ouvert === "couches" && !$("#rg-corps").hidden) && t.couches.length > 0, contours = t.couches.flatMap((c) => c.contour);
   const { g, w, h } = f, g0 = 44, d0 = w - 14, haut = 26, bas = h - 8, D = (pres ? contours : [...t.tn, ...t.projet]).map((p) => p[0]), Zs = (pres ? contours : [...t.tn, ...t.projet, ...t.arase]).map((p) => p[1]);
   const x0 = Math.min(...D), x1 = Math.max(...D), z0 = Math.min(...Zs), z1 = Math.max(...Zs), e = Math.min((d0 - g0) / (x1 - x0), (bas - haut) / Math.max(1, z1 - z0)); // même échelle dans les deux sens
   const etire = pres ? Math.max(1, Math.min(5, Math.floor(0.8 * (bas - haut) / (z1 - z0) / e))) : 1;

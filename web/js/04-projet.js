@@ -16,7 +16,7 @@ const teinteCouche = (nom) => (/^(BB|EB)/i.test(nom) ? "#3A4140" : /^(GB|EME)/i.
 const TABULATION = { plan: true, milieux: false, long: true, extremes: true, pas: 20, mini: 5, premier: 1 };
 // Points de passage et bouts des sections de talus sont des points du plan : ils restent en place quand l'axe bouge.
 const etat = { sommets: [], passages: [], sections: [], tabulation: { ...TABULATION }, reglages: { ...REGLAGES } };
-let plan = null, survol = null, trace = false, choix = null, curseur = null; // choix : { type: "sommet" | "passage" | "section" | "couche", i }, { type: "peignes" | "couches" } ou { type: "pente", s0, s1, s }
+let plan = null, survol = null, trace = false, choix = null, curseur = null; // choix : { type: "sommet" | "passage" | "section" | "couche", i },  ou { type: "pente", s0, s1, s }
 let EN3D = false, vue3 = null;
 const calques = { fond: "photo", cadastre: true, courbes: true, profils: true };
 

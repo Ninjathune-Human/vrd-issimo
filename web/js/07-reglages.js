@@ -90,10 +90,22 @@ function archiver(fichiers, date, heure) {
   }
   return new Blob([...corps, ...table, entete([[4, 0x06054B50], [2, 0], [2, 0], [2, fichiers.length], [2, fichiers.length], [4, taille], [4, place], [2, 0]])], { type: "application/zip" });
 }
+// Volets du projet : un seul ouvert à la fois. Replié, chacun montre l'essentiel de son réglage.
+let ouvert = "voie";
+function volet(cle, nom, resume, ...contenu) {
+  const corps = creer("div", { id: "volet-" + cle, inert: ouvert !== cle }, creer("div", {}, ...contenu)), tete = creer("button", { type: "button", className: "volet-tete", onclick: () => ouvrirVolet(ouvert === cle ? null : cle) }, creer("b", { textContent: nom }), creer("small", { textContent: resume }), chevron());
+  tete.setAttribute("aria-expanded", String(ouvert === cle)); tete.setAttribute("aria-controls", corps.id);
+  return creer("section", { className: "volet" }, tete, corps);
+}
+function ouvrirVolet(cle) {
+  ouvert = cle;
+  for (const v of document.querySelectorAll(".volet")) { const oui = v.lastChild.id === "volet-" + cle; v.firstChild.setAttribute("aria-expanded", String(oui)); v.lastChild.inert = !oui; if (oui) v.lastChild.addEventListener("transitionend", () => v.scrollIntoView({ block: "nearest" }), { once: true }); }
+  if (vueProfil !== "tableau") dessinerTravers();
+}
 const fonction = () => (FONCTIONS.find((f) => f[2] === etat.reglages.chaussee && f[3] === etat.reglages.accotement) || [""])[0];
 function majReglages() {
   const corps = $("#rg-corps"), R = etat.reglages, titre = (t) => creer("h3", { textContent: t }), simple = (cle, o) => ligneNombre({ ...o, valeur: R[cle], change: (v) => { R[cle] = v; } });
-  corps.textContent = "";
+  const defile = corps.scrollTop, avant = $("#rg-titre").textContent; corps.textContent = "";
   if (choix && choix.type === "sommet") {
     const s = etat.sommets[choix.i], r = plan && plan.raccords[choix.i], sien = (q) => q.sommet === (r ? r.meneur : choix.i), n = plan && plan.reperes.find(sien), rupture = plan && plan.noeuds.find(sien), bout = choix.i === 0 || choix.i === etat.sommets.length - 1;
     const poser = (c) => (v) => { if (v === undefined) delete s[c]; else s[c] = v; };
@@ -103,13 +115,6 @@ function majReglages() {
       ...(r && r.lacet ? [] : [ligneNombre({ nom: "Clothoïde", unite: "m", valeur: s.lc, auto: r ? r.lc : null, decimales: 0, min: 0, max: 1000, change: poser("lc") })]),
       ligneNombre({ nom: "Surlargeur", unite: "m", valeur: s.sl, auto: r ? r.sl : null, min: 0, max: 10, aide: "Ajoutée à la chaussée, côté intérieur du virage", change: poser("sl") }));
     corps.append(ligneNombre({ nom: "Altitude", unite: "m", valeur: s.z, auto: n ? n.z : null, min: -10, max: 5000, change: poser("z") }), ...ligneRayonLong(rupture, s), creer("div", { className: "actions" }, bouton("Supprimer le sommet", () => supprimerSommet(choix.i))));
-  } else if (choix && choix.type === "couches") {
-    const metre = (i) => complet() && plan.couches.find((m) => m.rang === i), quantite = (i) => { const m = metre(i); return m ? `, ${nb(m.volume)} m³` : ""; }, reste = metre(null);
-    $("#rg-titre").textContent = `Couches, ${ecrireNombre(epaisseur() * 100, 1)} cm`;
-    corps.append(titre("De la surface au fond de forme"), ...R.couches.map((c, i) => creer("button", { type: "button", className: "rang couche", title: c.large ? "Chaussée et accotements" : "Chaussée", onclick: () => choisir({ type: "couche", i }) },
-      creer("i", { style: `background:${teinteCouche(c.nom)}` }), creer("span", { textContent: c.nom }), creer("small", { textContent: `${ecrireNombre(c.e * 100, 1)} cm${quantite(i)}` }), chevron())));
-    if (reste) corps.append(creer("div", { className: "ligne", title: "Remplissage à côté des couches limitées à la chaussée" }, creer("span", { textContent: "Accotements" }), creer("small", { textContent: `${nb(reste.volume)} m³` })));
-    corps.append(creer("div", { className: "actions" }, bouton("Ajouter une couche", () => { R.couches.push({ nom: "GNT 0/31,5", e: 0.2, large: true }); choix = { type: "couche", i: R.couches.length - 1 }; calculer(); valider(); })));
   } else if (choix && choix.type === "couche") {
     const i = choix.i, c = R.couches[i], agir = (f) => () => { f(); calculer(); valider(); };
     $("#rg-titre").textContent = `Couche ${i + 1}`;
@@ -117,7 +122,7 @@ function majReglages() {
       ligneTexte({ nom: "Matériau", valeur: c.nom, propositions: MATERIAUX, aide: "Choisir dans la liste, ou écrire un autre nom", change: (v) => { c.nom = v; } }),
       ligneNombre({ nom: "Épaisseur", unite: "cm", valeur: c.e, facteur: 100, decimales: 1, min: 0.5, max: 200, change: (v) => { c.e = v; } }),
       ligneListe({ nom: "Largeur", options: [["non", "Chaussée"], ["oui", "Avec accotements"]], valeur: c.large ? "oui" : "non", aide: "Surlargeurs des virages comprises", change: (v) => { c.large = v === "oui"; } }),
-      creer("div", { className: "actions" }, ...(i ? [bouton("Monter la couche", agir(() => { R.couches.splice(i - 1, 0, ...R.couches.splice(i, 1)); choix.i = i - 1; }))] : []), bouton("Supprimer la couche", agir(() => { R.couches.splice(i, 1); choix = { type: "couches" }; }))));
+      creer("div", { className: "actions" }, ...(i ? [bouton("Monter la couche", agir(() => { R.couches.splice(i - 1, 0, ...R.couches.splice(i, 1)); choix.i = i - 1; }))] : []), bouton("Supprimer la couche", agir(() => { R.couches.splice(i, 1); choix = null; }))));
   } else if (choix && !complet()) { choix = null; majReglages();
   } else if (choix && choix.type === "passage") {
     const p = etat.passages[choix.i], s = plan.passages[choix.i], q = plan.tabulation.find((t) => t.passage === choix.i), sien = (t) => t.passage === choix.i, n = plan.reperes.find(sien);
@@ -136,19 +141,6 @@ function majReglages() {
       ligneNombre({ nom: "Pente", unite: "%", valeur: bloquee ? moyenne : null, auto: moyenne, facteur: 100, min: -30, max: 30, aide: "Positive si l'axe monte dans le sens du tracé. Une pente saisie est bloquée", change: (v) => { if (v === undefined) liberer(s0, s1); else imposer(s0, s1, v); } }),
       ligneBascule({ nom: "Bloquée", valeur: bloquee, aide: "Une pente bloquée ne change plus quand le reste se rééquilibre", change: (oui) => (oui ? bloquer(s0, s1) : liberer(s0, s1)) }),
       creer("div", { className: "actions" }, bouton("Point de passage", () => ajouterPassage(s)), bouton("Talus", () => proposerSection(P[0].s0, P.at(-1).s1, true, true)), bouton("Sommet", () => ajouterSommet(s))));
-  } else if (choix && choix.type === "peignes") {
-    const T = etat.tabulation, bascule = (nom, cle, aide) => ligneBascule({ nom, valeur: T[cle], aide, change: (v) => { T[cle] = v; } });
-    $("#rg-titre").textContent = `Peignes, ${plan.tabulation.length} profils`;
-    corps.append(titre("Axe en plan"),
-      bascule("Débuts et fins des courbes", "plan", "Limites des droites, des arcs et des clothoïdes"), bascule("Milieux des arcs", "milieux"),
-      titre("Profil en long"),
-      bascule("Débuts et fins des cercles", "long", "Limites des pentes et des raccordements"), bascule("Points hauts et bas", "extremes"),
-      titre("Intervalles restants"),
-      ligneNombre({ nom: "Un profil tous les", unite: "m", valeur: T.pas, decimales: 1, min: 0, max: 500, aide: "Compté depuis chaque point caractéristique. 0 : aucun profil intermédiaire", change: (v) => { T.pas = v; } }),
-      ligneNombre({ nom: "Écart minimal", unite: "m", valeur: T.mini, decimales: 1, min: 0, max: 100, aide: "Pas de profil intermédiaire plus près que cela du point caractéristique suivant", change: (v) => { T.mini = v; } }),
-      titre("Numérotation"),
-      ligneNombre({ nom: "Premier numéro", unite: "", valeur: T.premier, decimales: 0, min: 0, max: 9999, change: (v) => { T.premier = Math.round(v); } }),
-      creer("div", { className: "actions" }, bouton("Ajouter un point de passage", () => ajouterPassage(curseur === null ? plan.longueur / 2 : curseur))));
   } else if (choix) {
     const neuf = choix.i === null, v = neuf ? choix.neuve : etat.sections[choix.i], [a, b] = bornesSection(), bout = (cle, s) => { if (neuf) { choix.neuve[cle] = s; } else etat.sections[choix.i][cle === "s0" ? "de" : "a"] = enPlan(s); };
     $("#rg-titre").textContent = "Talus de la section";
@@ -159,37 +151,55 @@ function majReglages() {
     if (!neuf) corps.append(creer("div", { className: "actions" }, bouton("Supprimer la section", () => { etat.sections.splice(choix.i, 1); choix = null; calculer(); valider(); })));
   } else {
     $("#rg-titre").textContent = "Projet";
-    corps.append(
+    const T = etat.tabulation, bascule = (nom, cle, aide) => ligneBascule({ nom, valeur: T[cle], aide, change: (v) => { T[cle] = v; } });
+    const metre = (i) => complet() && plan.couches.find((m) => m.rang === i), quantite = (i) => { const m = metre(i); return m ? `, ${nb(m.volume)} m³` : ""; }, reste = metre(null);
+    const talus = [nomTalus(DEBLAIS, { p: R.talus_deblai, nom: R.nom_deblai }), nomTalus(REMBLAIS, { p: R.talus_remblai, nom: R.nom_remblai })];
+    corps.append(volet("voie", "Voie", `${VOIES[R.voie].nom}, ${R.vitesse} km/h`,
       ligneListe({ nom: "Type de voie", options: Object.entries(VOIES).map(([k, v]) => [k, v.nom]), valeur: R.voie, aide: "Relief difficile, R1 et R2 : ARP 2022. Chemin étroit et desserte : valeurs usuelles, à vérifier avec le règlement local", change: (v) => { R.voie = v; R.chaussee = VOIES[v].chaussee; R.accotement = VOIES[v].accotement; R.vitesse = VOIES[v].vitesse; } }),
       ligneListe({ nom: "Vitesse", options: VOIES[R.voie].vitesses.map((v) => [v, `${v} km/h`]), valeur: R.vitesse, aide: "Vitesse de circulation. Elle donne la distance d'arrêt, donc les rayons en long", change: (v) => { R.vitesse = +v; } }),
       ...(R.voie !== "montagne" ? [] : [
         ligneListe({ nom: "Fonctions", options: [...FONCTIONS.map((f) => [f[0], f[1]]), ...(fonction() ? [] : [["", "Sur mesure"]])], valeur: fonction(), aide: "Largeurs d'une route neuve. Faible trafic : moins de 2 000 véhicules et 100 poids lourds par jour", change: (v) => { const f = FONCTIONS.find((q) => q[0] === v); if (f) [, , R.chaussee, R.accotement] = f; } }),
         ligneListe({ nom: "Hiver", options: [["non", "Sans neige"], ["oui", "Neige ou verglas"]], valeur: R.neige ? "oui" : "non", aide: "Pente maximale de 10 %, ou 8 % avec neige ou verglas", change: (v) => { R.neige = v === "oui"; } }),
         ligneListe({ nom: "Lacets", options: [["partage", "Partagés"], ["semi", "Semi-remorque"], ["autocar", "Autocar"]], valeur: R.lacets, aide: "Partagés : un poids lourd prend les 8 m de chaussée. Sinon, le véhicule choisi reste dans sa voie", change: (v) => { R.lacets = v; } })]),
-      ligneNombre({ nom: "Rayon minimal", unite: "m", valeur: R.r_min, auto: plan ? plan.r_min : null, decimales: 1, min: 5, max: 1000, aide: "À l'axe", change: (v) => { R.r_min = v; } }),
-      titre("Profil en long"),
+      ligneNombre({ nom: "Rayon minimal", unite: "m", valeur: R.r_min, auto: plan ? plan.r_min : null, decimales: 1, min: 5, max: 1000, aide: "À l'axe", change: (v) => { R.r_min = v; } })),
+    volet("long", "Profil en long", plan ? `${ecrireNombre(100 * plan.pente_max, 1)} % au plus` : "",
       ligneNombre({ nom: "Pente maximale", unite: "%", valeur: R.pente_max, auto: plan ? plan.pente_max : null, facteur: 100, min: 1, max: 30, change: (v) => { R.pente_max = v; } }),
       ...(plan && plan.pente_lacet ? [ligneNombre({ nom: "Pente en lacet", unite: "%", valeur: R.pente_lacet, auto: plan.pente_lacet, facteur: 100, decimales: 1, min: 1, max: 30, aide: "À l'axe. Par défaut, la pente maximale est tenue au bord intérieur", change: (v) => { R.pente_lacet = v; } })] : []),
       ligneNombre({ nom: "Rayon saillant", unite: "m", valeur: R.saillant, auto: plan ? plan.saillant : null, decimales: 0, min: 10, max: 50000, aide: `Sommet de côte. À ${R.vitesse} km/h, un obstacle de 0,50 m se voit à la distance d'arrêt${plan ? `, ${nb(plan.arret)} m` : ""}`, change: (v) => { R.saillant = v; } }),
       ligneNombre({ nom: "Rayon rentrant", unite: "m", valeur: R.rentrant, auto: plan ? plan.rentrant : null, decimales: 0, min: 10, max: 50000, aide: `Creux. Accélération verticale limitée à ${!R.voie.startsWith("r") ? "0,5" : "0,3"} m/s²`, change: (v) => { R.rentrant = v; } }),
-      ligneListe({ nom: "Extrémités", options: [["oui", "Au terrain"], ["non", "Libres"]], valeur: R.extremites ? "oui" : "non", aide: "Au terrain : l'axe part et arrive au niveau du sol", change: (v) => { R.extremites = v === "oui"; } }),
-      titre("Profil en travers"),
+      ligneListe({ nom: "Extrémités", options: [["oui", "Au terrain"], ["non", "Libres"]], valeur: R.extremites ? "oui" : "non", aide: "Au terrain : l'axe part et arrive au niveau du sol", change: (v) => { R.extremites = v === "oui"; } })),
+    volet("travers", "Profil en travers", `${ecrireNombre(R.chaussee, 2)} m`,
       simple("chaussee", { nom: "Chaussée", unite: "m", min: 2, max: 30 }), simple("accotement", { nom: "Accotement", unite: "m", min: 0, max: 10 }),
-      simple("devers", { nom: "Pente transversale", unite: "%", facteur: 100, min: 0, max: 7 }),
-      creer("button", { type: "button", className: "rang", title: "Matériaux et épaisseurs, terrassés sous la chaussée et les accotements", onclick: () => choisir({ type: "couches" }) }, `Couches, ${ecrireNombre(epaisseur() * 100, 1)} cm`, chevron()),
-      titre("Terrassements"),
+      simple("devers", { nom: "Dévers", unite: "%", facteur: 100, min: 0, max: 7, aide: "Pente transversale en ligne droite" })),
+    volet("couches", "Couches", `${ecrireNombre(epaisseur() * 100, 1)} cm`,
+      ...R.couches.map((c, i) => creer("button", { type: "button", className: "rang couche", title: c.large ? "Chaussée et accotements" : "Chaussée", onclick: () => choisir({ type: "couche", i }) },
+        creer("i", { style: `background:${teinteCouche(c.nom)}` }), creer("span", { textContent: c.nom }), creer("small", { textContent: `${ecrireNombre(c.e * 100, 1)} cm${quantite(i)}` }), chevron())),
+      ...(reste ? [creer("div", { className: "ligne", title: "Remplissage à côté des couches limitées à la chaussée" }, creer("span", { textContent: "Accotements" }), creer("small", { textContent: `${nb(reste.volume)} m³` }))] : []),
+      creer("div", { className: "actions" }, bouton("Ajouter une couche", () => { R.couches.push({ nom: "GNT 0/31,5", e: 0.2, large: true }); choix = { type: "couche", i: R.couches.length - 1 }; calculer(); valider(); }))),
+    volet("terres", "Terrassements", talus[0] === talus[1] ? `Talus ${talus[0]}` : talus.join(", "),
       ligneTalus("Talus de déblai", DEBLAIS, { p: R.talus_deblai, nom: R.nom_deblai }, (v) => { R.talus_deblai = v.p; R.nom_deblai = v.nom; }), ligneTalus("Talus de remblai", REMBLAIS, { p: R.talus_remblai, nom: R.nom_remblai }, (v) => { R.talus_remblai = v.p; R.nom_remblai = v.nom; }),
       ...(complet() ? etat.sections.map((s, i) => creer("button", { type: "button", className: "rang", title: `Déblai ${nomTalus(DEBLAIS, s.deblai)}, remblai ${nomTalus(REMBLAIS, s.remblai)}`, onclick: () => choisir({ type: "section", i }) }, resumerSection(s, i), chevron())) : []),
-      simple("decapage", { nom: "Terre végétale", unite: "m", min: 0, max: 1, aide: "Épaisseur décapée, hors déblai" }), simple("reemploi", { nom: "Déblais réutilisés", unite: "%", facteur: 100, decimales: 0, min: 0, max: 150 }));
-    if (complet()) corps.append(creer("div", { className: "actions" }, bouton("Ajouter une section", () => proposerSection(0, plan.longueur, true, true))));
-    corps.append(titre("Profils en travers"), creer("button", { type: "button", className: "rang", onclick: () => choisir({ type: "peignes" }) }, complet() ? `Peignes, ${plan.tabulation.length} profils` : "Peignes", chevron()));
-    if (complet() && repere.lambert) corps.append(titre("Export en Lambert-93"),
-      creer("div", { className: "actions" }, Object.assign(bouton("Exporter pour Covadis", exporter), { title: "LandXML, plan 3D, profil en long, profils types et fiche de reconstruction" })));
-    if (etat.sommets.length) corps.append(creer("div", { className: "actions" }, bouton("Effacer l'axe", () => { viderAxe(); tracer(false); valider(); })));
+      simple("decapage", { nom: "Terre végétale", unite: "m", min: 0, max: 1, aide: "Épaisseur décapée, hors déblai" }), simple("reemploi", { nom: "Déblais réutilisés", unite: "%", facteur: 100, decimales: 0, min: 0, max: 150 }),
+      ...(complet() ? [creer("div", { className: "actions" }, bouton("Ajouter une section", () => proposerSection(0, plan.longueur, true, true)))] : [])),
+    volet("peignes", "Peignes", complet() ? `${plan.tabulation.length} profils` : "",
+      titre("Axe en plan"),
+      bascule("Débuts et fins des courbes", "plan", "Limites des droites, des arcs et des clothoïdes"), bascule("Milieux des arcs", "milieux"),
+      titre("Profil en long"),
+      bascule("Débuts et fins des cercles", "long", "Limites des pentes et des raccordements"), bascule("Points hauts et bas", "extremes"),
+      titre("Intervalles restants"),
+      ligneNombre({ nom: "Un profil tous les", unite: "m", valeur: T.pas, decimales: 1, min: 0, max: 500, aide: "Compté depuis chaque point caractéristique. 0 : aucun profil intermédiaire", change: (v) => { T.pas = v; } }),
+      ligneNombre({ nom: "Écart minimal", unite: "m", valeur: T.mini, decimales: 1, min: 0, max: 100, aide: "Pas de profil intermédiaire plus près que cela du point caractéristique suivant", change: (v) => { T.mini = v; } }),
+      titre("Numérotation"),
+      ligneNombre({ nom: "Premier numéro", unite: "", valeur: T.premier, decimales: 0, min: 0, max: 9999, change: (v) => { T.premier = Math.round(v); } }),
+      ...(complet() ? [creer("div", { className: "actions" }, bouton("Ajouter un point de passage", () => ajouterPassage(curseur === null ? plan.longueur / 2 : curseur)))] : [])));
+    corps.append(creer("div", { className: "actions pied" },
+      ...(complet() && repere.lambert ? [Object.assign(bouton("Exporter pour Covadis", exporter), { title: "Lambert-93 : LandXML, plan 3D, profil en long, profils types et fiche de reconstruction" })] : []),
+      ...(etat.sommets.length ? [bouton("Effacer l'axe", () => { viderAxe(); tracer(false); valider(); })] : [])));
   }
+  if ($("#rg-titre").textContent === avant) corps.scrollTop = defile;
 }
 function ouvrirReglages(oui) { $("#rg-tete").setAttribute("aria-expanded", String(oui)); $("#rg-corps").hidden = !oui; $("#reglages").classList.toggle("ouvert", oui); }
-$("#rg-tete").addEventListener("click", () => { if (choix) choisir(choix.type === "couche" ? { type: "couches" } : null); else ouvrirReglages($("#rg-corps").hidden); });
+$("#rg-tete").addEventListener("click", () => { if (choix) choisir(null); else { ouvrirReglages($("#rg-corps").hidden); if (vueProfil !== "tableau") dessinerTravers(); } });
 
 function majOutils() {
   $("#b-axe").lastElementChild.textContent = trace ? "Terminer" : etat.sommets.length ? "Prolonger" : "Tracer l'axe";
