@@ -19,7 +19,7 @@
 - La vitesse de circulation donne la distance d'arrêt, donc les rayons des cercles qui raccordent les pentes : saillant pour voir un obstacle de 0,50 m, rentrant pour le confort. Les pentes se choisissent pour leur laisser la place.
 - Coordination du plan et du profil en long (ARP 2022) : rayon en long d'au moins 6 fois celui du virage, points hauts éloignés des entrées de virage, pertes de tracé signalées. Automatique hors desserte et chemin étroit.
 - Une pente bloquée ne bouge plus quand le reste se rééquilibre.
-- Talus réglés par section et par côté. Terre armée, berlinoise, paroi clouée et murs ont un fruit de 1/1000, car Covadis ne lit pas les faces verticales.
+- Talus choisis en touchant leur polyligne, à gauche ou à droite, d'un bout à l'autre du déblai ou du remblai. Terre armée, berlinoise, paroi clouée et murs ont un fruit de 1/1000, car Covadis ne lit pas les faces verticales.
 - Couches de chaussée : matériau, épaisseur et largeur de chacune, dessinées en coupe, avec leurs volumes ; accotements métrés à part.
 - Profils en long et en travers, volumes, surfaces de murs, points à revoir (rayons, pentes, talus sans entrée en terre).
 - Vue 3D : terrain relevé, déblais, remblais et chaussée, bâtiments de la BD TOPO, en rouge ceux que le projet touche.
@@ -47,7 +47,7 @@ Outil d'esquisse : les volumes dépendent du relief de l'IGN et ne remplacent ni
 - Computed in Lambert-93. Export for Covadis and AutoCAD: LandXML (alignment, design profile, surfaces), DXF of the 3D plan, long section and typical sections, rebuild sheet.
 - The design speed sets the stopping distance, hence the radii of the circles joining the gradients: crests for sight of a 0.50 m obstacle, sags for comfort. Gradients are chosen so the circles fit.
 - A locked gradient stays put while the rest rebalances.
-- Side slopes set by section and by side. Reinforced earth, soldier pile, soil-nailed and plain walls use a 1/1000 batter, since Covadis cannot read vertical faces.
+- Side slopes picked by their polyline, left or right, over the whole cut or fill. Reinforced earth, soldier pile, soil-nailed and plain walls use a 1/1000 batter, since Covadis cannot read vertical faces.
 - Horizontal and vertical alignment coordination (ARP 2022): vertical radius at least 6 times the bend radius, crests kept away from bend entries, loss of sight of the road reported.
 - Pavement layers: material, thickness and width of each, drawn in cross-section, with volumes; shoulders measured separately.
 - Long and cross sections, volumes, wall areas, points to review (radii, gradients, slopes that never meet the ground).

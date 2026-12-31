@@ -78,6 +78,8 @@ function dessinerProjet() {
       ctx.strokeStyle = "rgba(20, 24, 22, .6)"; ctx.lineWidth = 0.8 / e; ctx.stroke();
     }
   }
+  // Une polyligne par talus, au pied du remblai ou en crête du déblai.
+  for (const [cote, pied] of [[0, 0], [1, 6]]) for (let i = 0; i < S.length;) { const t = talusA(cote, i); ctx.beginPath(); chemin(S.slice(t.a, t.b + 1).map((s) => s.q[pied])); ctx.strokeStyle = "rgba(20, 24, 22, .85)"; ctx.lineWidth = 1.6 / e; ctx.stroke(); i = t.b + 1; }
   ctx.fillStyle = "#C9CDC6"; bande(1, 5);
   // Murs : un trait fort en bord de plate-forme.
   ctx.beginPath(); for (const [cote, bord] of [[0, 1], [1, 5]]) for (let i = 1; i < S.length; i++) if (S[i].mur[cote] && S[i - 1].mur[cote]) chemin([S[i - 1].q[bord], S[i].q[bord]]);
@@ -100,7 +102,12 @@ function dessinerAxe() {
     const A = plan.axe.map(ecranLocal), l = complet() ? 2.5 : 4; ctx.beginPath(); chemin(A); ctx.strokeStyle = "rgba(10, 16, 14, .7)"; ctx.lineWidth = l + 2; ctx.stroke();
     ctx.lineWidth = l; ctx.lineCap = "butt"; for (const t of plan.troncons) { ctx.beginPath(); chemin(A.slice(t.de, t.a + 1)); ctx.strokeStyle = t.courbe ? TEINTES.arc : TEINTES.droite; ctx.stroke(); } ctx.lineCap = "round";
   }
-  const portee = complet() && choix && (choix.type === "pente" ? [choix.s0, choix.s1] : choix.type === "section" ? bornesSection() : null);
+  const portee = complet() && choix && choix.type === "pente" ? [choix.s0, choix.s1] : null;
+  const surligner = (L) => { ctx.beginPath(); chemin(L); ctx.lineCap = "butt"; ctx.strokeStyle = "#FFF"; ctx.lineWidth = 7; ctx.stroke(); ctx.strokeStyle = TEINTES.accent; ctx.lineWidth = 4; ctx.stroke(); ctx.lineCap = "round"; };
+  // L'élément d'axe choisi se surligne d'un bout à l'autre, le talus choisi le long de son pied ou de sa crête.
+  const element = plan && choix && (choix.type === "element" ? elementA(choix.s) : choix.type === "sommet" && plan.raccords[choix.i] && plan.raccords[choix.i].r ? elementA(plan.raccords[choix.i].s) : null);
+  if (element) surligner(plan.axe.slice(element.de, element.a + 1).map(ecranLocal));
+  if (complet() && choix && choix.type === "talus") { const t = talusDe(choix); surligner(plan.stations.slice(t.a, t.b + 1).map((s) => ecranLocal(s.q[t.cote ? 6 : 0]))); }
   if (portee) {
     const [a, b] = portee, L = [surAxe(a).p, ...plan.stations.filter((s) => s.s > a && s.s < b).map((s) => s.q[3]), surAxe(b).p];
     ctx.beginPath(); chemin(L.map(ecranLocal)); ctx.strokeStyle = TEINTES.accent; ctx.lineWidth = 4; ctx.stroke();

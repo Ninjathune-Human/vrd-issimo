@@ -135,9 +135,14 @@ pub struct Passage {
 #[derive(Deserialize, Clone, Debug, Default, PartialEq)]
 pub struct Talus { pub p: f64, pub nom: Option<String> }
 
-/// Talus propres à une section d'axe, entre deux points et d'un côté ou des deux. La dernière section l'emporte.
+/// Talus propres à une section d'axe, entre deux points et d'un côté ou des deux. Une section peut ne régler que le déblai,
+/// ou que le remblai. La dernière l'emporte.
 #[derive(Deserialize, Clone, Debug)]
-pub struct SectionTalus { pub de: P2, pub a: P2, pub gauche: bool, pub droite: bool, pub deblai: Talus, pub remblai: Talus }
+pub struct SectionTalus { pub de: P2, pub a: P2, pub gauche: bool, pub droite: bool, pub deblai: Option<Talus>, pub remblai: Option<Talus> }
+impl SectionTalus {
+    /// Talus de déblai (0) ou de remblai (1).
+    pub fn talus(&self, n: usize) -> Option<&Talus> { [&self.deblai, &self.remblai][n].as_ref() }
+}
 
 /// Réglage des peignes : points caractéristiques du plan, puis du profil en long, puis profils intermédiaires.
 #[derive(Deserialize, Clone, Copy, Debug)]
@@ -358,11 +363,15 @@ pub struct Station {
     pub mur: [bool; 2],
     /// Section de talus appliquée, à gauche et à droite.
     pub section: [Option<usize>; 2],
+    /// Sections de déblai et de remblai, de chaque côté.
+    #[serde(skip)]
+    pub sections: [[Option<usize>; 2]; 2],
 }
 
 /// Élément de l'axe en plan, du point `de` au point `a` ; une clothoïde est une courbe.
 #[derive(Serialize, Clone, Copy, Debug)]
-pub struct Troncon { pub courbe: bool, pub de: usize, pub a: usize }
+pub struct Troncon { pub courbe: bool, pub de: usize, pub a: usize, /// Abscisses de ses bouts, et sens de la courbe : 1 à gauche, -1 à droite.
+    pub s0: f64, pub s1: f64, pub sens: f64 }
 
 #[derive(Serialize, Default, Debug)]
 pub struct Plan {
@@ -407,8 +416,8 @@ pub struct Plan {
 struct Profil { s: f64, x: f64, y: f64, a: f64, /// Courbure, et pentes transversales vers la gauche et la droite.
     k: f64, devers: [f64; 2], /// Rives gauche et droite, surlargeur comprise.
     rive: [f64; 2], /// Profil arrêté par une autre branche de l'axe.
-    borne: [bool; 2], /// Pentes de déblai et de remblai de chaque côté, et section dont elles viennent.
-    talus: [[f64; 2]; 2], section: [Option<usize>; 2], tn: Vec<P>, decape: Vec<P>, z_tn: f64 }
+    borne: [bool; 2], /// Pentes de déblai et de remblai de chaque côté, et section dont chacune vient.
+    talus: [[f64; 2]; 2], section: [[Option<usize>; 2]; 2], tn: Vec<P>, decape: Vec<P>, z_tn: f64 }
 
 /// Dernier projet calculé, pour lire ses profils en travers.
 pub struct Etude { profils: Vec<Profil>, z: Vec<(f64, f64)>, pub reglages: Reglages, pub sections: Vec<SectionTalus>, pub volumes: Volumes, pub couches: Vec<Metre>, /// Axe en plan et ligne rouge exacts, droites et courbes alternées.
@@ -779,11 +788,11 @@ fn lire_profils(axe: &Axe, virages: &[Virage], relief: &Relief, d: &Demande, sec
         tn.extend(bras(1.0, limite[1].0));
         let decape = tn.iter().map(|p| P { d: p.d, z: p.z - g.decapage }).collect();
         let (devers, rive) = plateforme(g, virages, s);
-        let section = [0, 1].map(|c| (0..sections.len()).rev().find(|i| {
+        let section = [0, 1].map(|c| [0, 1].map(|n| (0..sections.len()).rev().find(|i| {
             let (b, t) = (sections[*i], &d.sections[*i]);
-            s > b[0] - 1e-3 && s < b[1] + 1e-3 && if c == 0 { t.gauche } else { t.droite }
-        }));
-        let talus = section.map(|i| i.map_or([g.talus_deblai, g.talus_remblai], |i| [d.sections[i].deblai.p, d.sections[i].remblai.p]));
+            s > b[0] - 1e-3 && s < b[1] + 1e-3 && if c == 0 { t.gauche } else { t.droite } && t.talus(n).is_some()
+        })));
+        let talus = section.map(|s| [0, 1].map(|n| s[n].and_then(|i| d.sections[i].talus(n)).map_or([g.talus_deblai, g.talus_remblai][n], |t| t.p)));
         Some(Profil { s, x: q.x, y: q.y, a: q.a, k: q.k, devers, rive, borne: limite.map(|l| l.1), talus, section, tn, decape, z_tn: centre.z })
     }).collect()
 }
@@ -1205,7 +1214,7 @@ pub fn etudier(d: &Demande, relief: &Relief) -> Option<(Plan, Option<Etude>)> {
     let points = abscisses(&axe, &[]);
     plan.axe = points.iter().map(|s| { let q = axe.en(*s); [au_dixieme(q.x), au_dixieme(q.y)] }).collect();
     let rang = |s: f64| points.partition_point(|p| *p < s - 0.06).min(points.len() - 1);
-    plan.troncons = axe.elements().iter().map(|e| Troncon { courbe: e.k0 != 0.0 || e.k1 != 0.0, de: rang(e.s), a: rang(e.s + e.l) }).collect();
+    plan.troncons = axe.elements().iter().map(|e| Troncon { courbe: e.k0 != 0.0 || e.k1 != 0.0, de: rang(e.s), a: rang(e.s + e.l), s0: e.s, s1: e.s + e.l, sens: if e.k0 == 0.0 && e.k1 == 0.0 { 0.0 } else { (e.k0 + e.k1).signum() } }).collect();
     let virages = virages(&axe, &plan.raccords, g);
     let au_droit = |q: P2| axe.projeter(Point { x: q[0], y: q[1] }).0;
     plan.passages = d.passages.iter().map(|q| au_droit([q.x, q.y])).collect();
@@ -1299,7 +1308,7 @@ pub fn etudier(d: &Demande, relief: &Relief) -> Option<(Plan, Option<Etude>)> {
         batir_murs(&mut plan.murs, q, &c, d, hauteurs, mur, plan.stations.len());
         let (sin, cos) = q.a.sin_cos();
         plan.stations.push(Station {
-            s: q.s, tn: q.z_tn, z: z.0, deblai: c.deblai, ouvert: c.ouvert, mur, section: q.section,
+            s: q.s, tn: q.z_tn, z: z.0, deblai: c.deblai, ouvert: c.ouvert, mur, section: [0, 1].map(|i| q.section[i][usize::from(!c.deblai[i])]), sections: q.section,
             q: c.projet.map(|p| [au_dixieme(q.x + p.d * sin), au_dixieme(q.y - p.d * cos), au_dixieme(p.z)]),
         });
         // Une alerte par talus ouvert, au premier profil concerné.
@@ -1326,10 +1335,8 @@ fn batir_murs(murs: &mut Vec<Mur>, q: &Profil, c: &Coupe, d: &Demande, hauteurs:
     for i in [0, 1] {
         if !mur[i] { continue; }
         let g = &d.reglages;
-        let nom = match (q.section[i], c.deblai[i]) {
-            (Some(k), true) => &d.sections[k].deblai.nom, (Some(k), false) => &d.sections[k].remblai.nom,
-            (None, true) => &g.nom_deblai, (None, false) => &g.nom_remblai,
-        }.clone().unwrap_or_else(|| "Mur".into());
+        let n = usize::from(!c.deblai[i]);
+        let nom = q.section[i][n].and_then(|k| d.sections[k].talus(n)).map_or([&g.nom_deblai, &g.nom_remblai][n], |t| &t.nom).clone().unwrap_or_else(|| "Mur".into());
         match murs.iter_mut().rev().find(|m| m.droite == (i == 1)) {
             Some(m) if m.nom == nom && m.rang + 1 == rang => {
                 m.surface += (m.derniere + hauteurs[i]) / 2.0 * (q.s - m.s1);

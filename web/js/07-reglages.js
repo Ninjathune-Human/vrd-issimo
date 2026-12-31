@@ -54,23 +54,22 @@ function ligneTalus(nom, L, v, change) {
   return ligneListe({ nom, options: L.map((q, n) => [n, q.t]), valeur: i, aide: "Base sur hauteur. Un mur a un fruit de 1/1000", change: (n) => change({ p: L[n].p, ...(L[n].nom ? { nom: L[n].nom } : {}) }) });
 }
 
-// ---- Sections de talus. Une section touchée pour la première fois n'existe qu'une fois modifiée.
-const bornesSection = () => (choix.i === null ? [choix.neuve.s0, choix.neuve.s1] : plan.sections[choix.i] || [0, 0]);
-function choisirTalus(cote, n) {
-  const S = plan.stations, i = S[n].section[cote]; if (i !== null) { choisir({ type: "section", i }); return; }
-  const pareil = (s) => s.section[cote] === null && s.deblai[cote] === S[n].deblai[cote]; let a = n, b = n; while (a > 0 && pareil(S[a - 1])) a--; while (b < S.length - 1 && pareil(S[b + 1])) b++;
-  proposerSection(S[a].s, S[b].s, cote === 0, cote === 1);
+// Talus du projet pour un sens, puis réglage d'un talus : son propre choix, ou celui du projet.
+const PENTES = [DEBLAIS, REMBLAIS], NOMS_TALUS = ["déblai", "remblai"], talusProjet = (n) => ({ p: etat.reglages["talus_" + NATURES[n]], nom: etat.reglages["nom_" + NATURES[n]] });
+const nommerTalus = (t) => `Talus ${t.cote ? "droit" : "gauche"} en ${NOMS_TALUS[t.nature]}`;
+function lignePenteTalus(t) {
+  const L = PENTES[t.nature], r = reglesDe(t).at(-1), v = r && r[NATURES[t.nature]], i = v ? L.findIndex((q) => Math.abs(q.p - v.p) < 0.01 && (q.nom || null) === (v.nom || null)) : "";
+  return ligneListe({ nom: "Pente", options: [["", `Projet, ${nomTalus(L, talusProjet(t.nature))}`], ...L.map((q, n) => [n, q.t])], valeur: i, aide: "Base sur hauteur. Un mur a un fruit de 1/1000", change: (n) => reglerTalus(t, n === "" ? null : { p: L[n].p, ...(L[n].nom ? { nom: L[n].nom } : {}) }) });
 }
-function proposerSection(s0, s1, gauche, droite) {
-  const R = etat.reglages, v = (p, nom) => ({ p, ...(nom ? { nom } : {}) });
-  choisir({ type: "section", i: null, neuve: { s0, s1, gauche, droite, deblai: v(R.talus_deblai, R.nom_deblai), remblai: v(R.talus_remblai, R.nom_remblai) } });
+const ligneLongueur = (s0, s1) => creer("div", { className: "ligne" }, creer("span", { textContent: "Longueur" }), creer("small", { textContent: `${nb(s1 - s0, 1)} m` }));
+// Virage d'un sommet : les mêmes réglages, qu'on ait choisi le sommet ou sa courbe.
+function lignesVirage(i) {
+  const s = etat.sommets[i], r = plan && plan.raccords[i], poser = (c) => (v) => { if (v === undefined) delete s[c]; else s[c] = v; };
+  return [
+    ligneNombre({ nom: "Rayon", unite: "m", valeur: s.r, auto: r ? r.r : null, min: plan ? plan.r_min : 0, max: 10000, aide: plan ? `Au moins ${nb(plan.r_min)} m pour ce type de voie` : "", change: poser("r") }),
+    ...(r && r.lacet ? [] : [ligneNombre({ nom: "Clothoïde", unite: "m", valeur: s.lc, auto: r ? r.lc : null, decimales: 0, min: 0, max: 1000, change: poser("lc") })]),
+    ligneNombre({ nom: "Surlargeur", unite: "m", valeur: s.sl, auto: r ? r.sl : null, min: 0, max: 10, aide: "Ajoutée à la chaussée, côté intérieur du virage", change: poser("sl") })];
 }
-function modifierSection(change) {
-  if (choix.i === null) { const { s0, s1, ...reste } = choix.neuve; etat.sections.push({ ...reste, de: enPlan(s0), a: enPlan(s1) }); choix = { type: "section", i: etat.sections.length - 1 }; }
-  Object.assign(etat.sections[choix.i], change);
-}
-const coteSection = (s) => (s.gauche && s.droite ? "deux" : s.gauche ? "gauche" : "droite");
-const resumerSection = (s, i) => { const [a, b] = plan.sections[i], c = { deux: "Deux côtés", gauche: "Gauche", droite: "Droite" }[coteSection(s)]; return `${c}, ${reperer(a)} à ${reperer(b)}`; };
 
 const ligneRayonLong = (n, o) => (n && n.min ? [ligneNombre({ nom: "Rayon en long", unite: "m", valeur: o.rv, auto: n.r || n.min, decimales: 0, min: 10, max: 50000, aide: `Cercle entre les deux pentes. Au moins ${nb(n.min)} m à ${etat.reglages.vitesse} km/h`, change: (v) => { if (v === undefined) delete o.rv; else o.rv = v; } })] : []);
 function exporter() {
@@ -109,10 +108,7 @@ function majReglages() {
     const s = etat.sommets[choix.i], r = plan && plan.raccords[choix.i], sien = (q) => q.sommet === (r ? r.meneur : choix.i), n = plan && plan.reperes.find(sien), rupture = plan && plan.noeuds.find(sien), bout = choix.i === 0 || choix.i === etat.sommets.length - 1;
     const poser = (c) => (v) => { if (v === undefined) delete s[c]; else s[c] = v; };
     $("#rg-titre").textContent = `Sommet ${choix.i + 1}`;
-    if (!bout) corps.append(
-      ligneNombre({ nom: "Rayon", unite: "m", valeur: s.r, auto: r ? r.r : null, min: plan ? plan.r_min : 0, max: 10000, aide: plan ? `Au moins ${nb(plan.r_min)} m pour ce type de voie` : "", change: poser("r") }),
-      ...(r && r.lacet ? [] : [ligneNombre({ nom: "Clothoïde", unite: "m", valeur: s.lc, auto: r ? r.lc : null, decimales: 0, min: 0, max: 1000, change: poser("lc") })]),
-      ligneNombre({ nom: "Surlargeur", unite: "m", valeur: s.sl, auto: r ? r.sl : null, min: 0, max: 10, aide: "Ajoutée à la chaussée, côté intérieur du virage", change: poser("sl") }));
+    if (!bout) corps.append(...lignesVirage(choix.i));
     corps.append(ligneNombre({ nom: "Altitude", unite: "m", valeur: s.z, auto: n ? n.z : null, min: -10, max: 5000, change: poser("z") }), ...ligneRayonLong(rupture, s), creer("div", { className: "actions" }, bouton("Supprimer le sommet", () => supprimerSommet(choix.i))));
   } else if (choix && choix.type === "couche") {
     const i = choix.i, c = R.couches[i], agir = (f) => () => { f(); calculer(); valider(); };
@@ -139,15 +135,15 @@ function majReglages() {
     corps.append(
       ligneNombre({ nom: "Pente", unite: "%", valeur: bloquee ? moyenne : null, auto: moyenne, facteur: 100, min: -30, max: 30, aide: "Positive si l'axe monte dans le sens du tracé. Une pente saisie est bloquée", change: (v) => { if (v === undefined) liberer(s0, s1); else imposer(s0, s1, v); } }),
       ligneBascule({ nom: "Bloquée", valeur: bloquee, aide: "Une pente bloquée ne change plus quand le reste se rééquilibre", change: (oui) => (oui ? bloquer(s0, s1) : liberer(s0, s1)) }),
-      creer("div", { className: "actions" }, bouton("Point de passage", () => ajouterPassage(s)), bouton("Talus", () => proposerSection(P[0].s0, P.at(-1).s1, true, true)), bouton("Sommet", () => ajouterSommet(s))));
+      creer("div", { className: "actions" }, bouton("Point de passage", () => ajouterPassage(s))));
+  } else if (choix && choix.type === "element") {
+    const e = elementA(choix.s), { s } = choix;
+    $("#rg-titre").textContent = e.courbe ? `Courbe du sommet ${e.sommet + 1}` : "Alignement droit";
+    corps.append(...(e.courbe ? lignesVirage(e.sommet) : []), ligneLongueur(e.s0, e.s1), creer("div", { className: "actions" }, bouton("Point de passage", () => ajouterPassage(s)), bouton("Sommet", () => ajouterSommet(s))));
   } else if (choix) {
-    const neuf = choix.i === null, v = neuf ? choix.neuve : etat.sections[choix.i], [a, b] = bornesSection(), bout = (cle, s) => { if (neuf) { choix.neuve[cle] = s; } else etat.sections[choix.i][cle === "s0" ? "de" : "a"] = enPlan(s); };
-    $("#rg-titre").textContent = "Talus de la section";
-    corps.append(
-      ligneAbscisse("De", a, (s) => bout("s0", s)), ligneAbscisse("À", b, (s) => bout("s1", s)),
-      ligneListe({ nom: "Côté", options: [["gauche", "Gauche"], ["droite", "Droite"], ["deux", "Deux côtés"]], valeur: coteSection(v), aide: "Dans le sens du tracé", change: (c) => { const o = { gauche: c !== "droite", droite: c !== "gauche" }; if (neuf) Object.assign(choix.neuve, o); else modifierSection(o); } }),
-      ligneTalus("En déblai", DEBLAIS, v.deblai, (d) => modifierSection({ deblai: d })), ligneTalus("En remblai", REMBLAIS, v.remblai, (d) => modifierSection({ remblai: d })));
-    if (!neuf) corps.append(creer("div", { className: "actions" }, bouton("Supprimer la section", () => { etat.sections.splice(choix.i, 1); choix = null; calculer(); valider(); })));
+    const t = talusDe(choix);
+    $("#rg-titre").textContent = nommerTalus(t);
+    corps.append(lignePenteTalus(t), ligneLongueur(t.s0, t.s1));
   } else {
     $("#rg-titre").textContent = "Projet";
     const T = etat.tabulation, bascule = (nom, cle, aide) => ligneBascule({ nom, valeur: T[cle], aide, change: (v) => { T[cle] = v; } });
@@ -178,9 +174,8 @@ function majReglages() {
       creer("div", { className: "actions" }, bouton("Ajouter une couche", () => { R.couches.push({ nom: "GNT 0/31,5", e: 0.2, large: true }); choix = { type: "couche", i: R.couches.length - 1 }; calculer(); valider(); }))),
     volet("terres", "Terrassements", talus[0] === talus[1] ? `Talus ${talus[0]}` : talus.join(", "),
       ligneTalus("Talus de déblai", DEBLAIS, { p: R.talus_deblai, nom: R.nom_deblai }, (v) => { R.talus_deblai = v.p; R.nom_deblai = v.nom; }), ligneTalus("Talus de remblai", REMBLAIS, { p: R.talus_remblai, nom: R.nom_remblai }, (v) => { R.talus_remblai = v.p; R.nom_remblai = v.nom; }),
-      ...(complet() ? etat.sections.map((s, i) => creer("button", { type: "button", className: "rang", title: `Déblai ${nomTalus(DEBLAIS, s.deblai)}, remblai ${nomTalus(REMBLAIS, s.remblai)}`, onclick: () => choisir({ type: "section", i }) }, resumerSection(s, i), chevron())) : []),
-      simple("decapage", { nom: "Terre végétale", unite: "m", min: 0, max: 1, aide: "Épaisseur décapée, hors déblai" }), simple("reemploi", { nom: "Déblais réutilisés", unite: "%", facteur: 100, decimales: 0, min: 0, max: 150 }),
-      ...(complet() ? [creer("div", { className: "actions" }, bouton("Ajouter une section", () => proposerSection(0, plan.longueur, true, true)))] : [])),
+      ...(complet() ? etat.sections.flatMap((r, i) => { const [s0, s1] = plan.sections[i], c = coteTalus(r), n = natureTalus(r), q = plan.stations.find((q) => q.section[c] === i); if (!q) return []; const t = talusA(c, plan.stations.indexOf(q)); return [creer("button", { type: "button", className: "rang", title: nomTalus(PENTES[n], r[NATURES[n]]), onclick: () => choisir({ type: "talus", cote: c, s: (Math.max(t.s0, s0) + Math.min(t.s1, s1)) / 2 }) }, `${c ? "Droit" : "Gauche"} en ${NOMS_TALUS[n]}, ${reperer(t.s0)} à ${reperer(t.s1)}`, chevron())]; }) : []),
+      simple("decapage", { nom: "Terre végétale", unite: "m", min: 0, max: 1, aide: "Épaisseur décapée, hors déblai" }), simple("reemploi", { nom: "Déblais réutilisés", unite: "%", facteur: 100, decimales: 0, min: 0, max: 150 })),
     volet("peignes", "Peignes", complet() ? `${plan.tabulation.length} profils` : "",
       titre("Axe en plan"),
       bascule("Débuts et fins des courbes", "plan", "Limites des droites, des arcs et des clothoïdes"), bascule("Milieux des arcs", "milieux"),

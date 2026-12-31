@@ -14,8 +14,10 @@ function viser(p, large) {
   if (complet()) {
     const A = plan.stations.map((s) => ecranLocal(s.q[3])), j = A.findIndex((s, n) => n > 0 && surSegment(p, A[n - 1], s) < 9 * k);
     if (j > 0) { const s = (plan.stations[j - 1].s + plan.stations[j].s) / 2; return { type: "cote", i: coteA(s), s }; }
+    // La polyligne d'un talus, ou son bord côté route, passe avant les côtés du polygone d'axe.
+    for (const [cote, pied, bord] of [[0, 0, 1], [1, 6, 5]]) for (const k2 of [pied, bord]) { const L = plan.stations.map((s) => ecranLocal(s.q[k2])), n = L.findIndex((s, i) => i > 0 && surSegment(p, L[i - 1], s) < 7 * k); if (n > 0) return { type: "talus", cote, s: plan.stations[n].s }; }
     if (c > 0) return { type: "cote", i: c - 1, s: plan.stations.reduce((m, s, n) => { const d = dist(A[n], p); return d < m.d ? { d, s: s.s } : m; }, { d: Infinity }).s };
-    const q = deLocal2(p); for (const [cote, pied, bord] of [[0, 0, 1], [1, 6, 5]]) for (let n = 1; n < plan.stations.length; n++) { const [a, b] = [plan.stations[n - 1], plan.stations[n]]; if (dansQuad(q, [a.q[bord], b.q[bord], b.q[pied], a.q[pied]]) || (b.mur[cote] && surSegment(p, ecranLocal(a.q[bord]), ecranLocal(b.q[bord])) < 6 * k)) return { type: "talus", cote, n }; }
+    const q = deLocal2(p); for (const [cote, pied, bord] of [[0, 0, 1], [1, 6, 5]]) for (let n = 1; n < plan.stations.length; n++) { const [a, b] = [plan.stations[n - 1], plan.stations[n]]; if (dansQuad(q, [a.q[bord], b.q[bord], b.q[pied], a.q[pied]])) return { type: "talus", cote, s: b.s }; }
   }
   return null;
 }
@@ -85,8 +87,8 @@ function relacher(e) {
   if (trace) { poser(g.p0); return; }
   if (!c) choisir(null);
   else if (c.type === "etiquette") choisir({ type: "pente", s0: c.s0, s1: c.s1, s: c.s });
-  else if (c.type === "cote") { if (!complet()) return; const q = penteA(c.s); choisir({ type: "pente", s0: q.s0, s1: q.s1, s: c.s }); }
-  else if (c.type === "talus") choisirTalus(c.cote, c.n);
+  else if (c.type === "cote") { if (complet()) choisir({ type: "element", s: c.s }); }
+  else if (c.type === "talus") choisir({ type: "talus", cote: c.cote, s: c.s });
   else choisir({ type: c.type === "passage" ? "passage" : "sommet", i: c.i });
 }
 toile.addEventListener("pointerup", relacher); toile.addEventListener("pointercancel", relacher);

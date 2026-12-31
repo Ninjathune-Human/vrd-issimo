@@ -288,13 +288,19 @@ fn nom_element(q: &Element) -> &'static str { if q.k0 != q.k1 { "Clothoïde" } e
 /// Demi-profil type : ses talus de déblai et de remblai. La plate-forme est la même pour tous.
 struct ProfilType { nom: String, talus: [Talus; 2] }
 
-/// Un profil courant, puis un par section de talus différente.
-fn profils_types(e: &Etude) -> Vec<ProfilType> {
+/// Talus de déblai et de remblai d'un côté d'une station.
+fn talus_de(e: &Etude, sections: [Option<usize>; 2]) -> [Talus; 2] {
     let g = &e.reglages;
     let courant = [Talus { p: g.talus_deblai, nom: g.nom_deblai.clone() }, Talus { p: g.talus_remblai, nom: g.nom_remblai.clone() }];
-    let mut out = vec![ProfilType { nom: "VRD_COURANT".into(), talus: courant }];
-    for s in &e.sections {
-        let talus = [s.deblai.clone(), s.remblai.clone()];
+    [0, 1].map(|n| sections[n].and_then(|i| e.sections[i].talus(n)).unwrap_or(&courant[n]).clone())
+}
+
+/// Un profil courant, puis un par couple de talus différent.
+fn profils_types(e: &Etude) -> Vec<ProfilType> {
+    let mut out = vec![ProfilType { nom: "VRD_COURANT".into(), talus: talus_de(e, [None; 2]) }];
+    for s in e.stations.iter().flat_map(|q| q.sections) {
+        if s == [None; 2] { continue; }
+        let talus = talus_de(e, s);
         if out.iter().all(|t| t.talus != talus) { out.push(ProfilType { nom: format!("VRD_SECTION_{}", out.len()), talus }); }
     }
     out
@@ -302,7 +308,8 @@ fn profils_types(e: &Etude) -> Vec<ProfilType> {
 
 /// Profil type d'un côté d'un profil tabulé.
 fn affecte<'a>(e: &Etude, types: &'a [ProfilType], q: &Station, cote: usize) -> &'a ProfilType {
-    q.section[cote].and_then(|i| types.iter().find(|t| t.talus[0] == e.sections[i].deblai && t.talus[1] == e.sections[i].remblai)).unwrap_or(&types[0])
+    let talus = talus_de(e, q.sections[cote]);
+    types.iter().find(|t| t.talus == talus).unwrap_or(&types[0])
 }
 
 /// Pente de talus : en %, comme Covadis la demande, avec le nom du mur.

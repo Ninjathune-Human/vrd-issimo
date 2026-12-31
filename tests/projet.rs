@@ -319,7 +319,7 @@ fn mur_a_un_pour_mille_sur_une_section() {
     d.sommets[0].p = Some(0.0);
     d.reglages.extremites = false;
     let talus = Talus { p: 2.0 / 3.0, nom: None };
-    d.sections = vec![SectionTalus { de: [50.0, 0.0], a: [150.0, 0.0], gauche: false, droite: true, deblai: talus, remblai: Talus { p: 1000.0, nom: Some("Terre armée".into()) } }];
+    d.sections = vec![SectionTalus { de: [50.0, 0.0], a: [150.0, 0.0], gauche: false, droite: true, deblai: Some(talus), remblai: Some(Talus { p: 1000.0, nom: Some("Terre armée".into()) }) }];
     let p = plan(&d, &relief(|_, _| 100.0));
     let m = &p.murs;
     let h = 3.0 - 0.075 - 0.04;
@@ -433,7 +433,7 @@ fn export_pour_covadis() {
     let r = relief(versant);
     let mut d = demande(vec![sommet(0.0, 0.0), sommet(150.0, 0.0), sommet(150.0, 90.0), sommet(10.0, 90.0)]);
     d.reglages.voie = TypeVoie::Montagne;
-    d.sections = vec![SectionTalus { de: [40.0, 0.0], a: [100.0, 0.0], gauche: true, droite: false, deblai: Talus { p: 1000.0, nom: Some("Berlinoise".into()) }, remblai: Talus { p: 1000.0, nom: Some("Terre armée".into()) } }];
+    d.sections = vec![SectionTalus { de: [40.0, 0.0], a: [100.0, 0.0], gauche: true, droite: false, deblai: Some(Talus { p: 1000.0, nom: Some("Berlinoise".into()) }), remblai: Some(Talus { p: 1000.0, nom: Some("Terre armée".into()) }) }];
     let (p, e) = etudier(&d, &r).unwrap();
     let e = e.unwrap();
     let f = exporter(&Export { e0: 1_032_500.0, n0: 6_298_800.0, date: "2026-12-31".into(), heure: "10:00:00".into() }, &e, &r);
@@ -556,4 +556,23 @@ fn perte_de_trace_signalee() {
     };
     assert!(droite([104.0, 98.0, 104.0]));
     assert!(!droite([101.0, 101.5, 101.0]));
+}
+
+#[test]
+fn section_du_seul_deblai() {
+    // Voie horizontale : remblai avant 100 m, déblai après. Une section de déblai posée partout ne touche pas au remblai.
+    let mut d = droite();
+    (d.sommets[0].z, d.sommets[0].p) = (Some(103.0), Some(0.0));
+    d.reglages.extremites = false;
+    let r = relief(|x, _| 100.0 + 0.03 * x);
+    let avant = plan(&d, &r);
+    d.sections = vec![SectionTalus { de: [0.0, 0.0], a: [200.0, 0.0], gauche: true, droite: false, deblai: Some(Talus { p: 5.0, nom: None }), remblai: None }];
+    let p = plan(&d, &r);
+    let pied = |p: &Plan, s: f64, cote: usize| { let q = p.stations.iter().min_by(|a, b| (a.s - s).abs().total_cmp(&(b.s - s).abs())).unwrap(); let [i, j] = [[0, 1], [6, 5]][cote]; (q.deblai[cote], (q.q[i][1] - q.q[j][1]).abs(), q.section[cote]) };
+    let (a, b) = (pied(&avant, 20.0, 0), pied(&p, 20.0, 0));
+    assert!(!b.0 && b.2.is_none() && (a.1 - b.1).abs() < 0.02, "{a:?} {b:?}");
+    let (a, b) = (pied(&avant, 180.0, 0), pied(&p, 180.0, 0));
+    assert!(b.0 && b.2 == Some(0) && b.1 < a.1 / 3.0, "{a:?} {b:?}");
+    let (a, b) = (pied(&avant, 180.0, 1), pied(&p, 180.0, 1));
+    assert!(b.2.is_none() && (a.1 - b.1).abs() < 0.02, "{a:?} {b:?}");
 }

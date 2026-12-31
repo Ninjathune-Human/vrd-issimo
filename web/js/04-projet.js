@@ -14,9 +14,9 @@ const epaisseur = () => etat.reglages.couches.reduce((e, c) => e + c.e, 0);
 // Teinte d'une couche selon sa famille : enrobé, base bitumineuse, béton, ou grave.
 const teinteCouche = (nom) => (/^(BB|EB)/i.test(nom) ? "#3A4140" : /^(GB|EME)/i.test(nom) ? "#6C7371" : /^B[ée]ton/i.test(nom) ? "#A9B0AE" : nom === "Accotements" ? "#CDB98F" : "#A98F63");
 const TABULATION = { plan: true, milieux: false, long: true, extremes: true, pas: 20, mini: 5, premier: 1 };
-// Points de passage et bouts des sections de talus sont des points du plan : ils restent en place quand l'axe bouge.
+// Points de passage et talus réglés tiennent à des points du plan : ils restent en place quand l'axe bouge.
 const etat = { sommets: [], passages: [], sections: [], tabulation: { ...TABULATION }, reglages: { ...REGLAGES } };
-let plan = null, survol = null, trace = false, choix = null, curseur = null; // choix : { type: "sommet" | "passage" | "section" | "couche", i },  ou { type: "pente", s0, s1, s }
+let plan = null, survol = null, trace = false, choix = null, curseur = null; // choix : { type: "sommet" | "passage" | "couche", i }, { type: "pente", s0, s1, s }, { type: "element", s } ou { type: "talus", cote, s }
 let EN3D = false, vue3 = null;
 const calques = { fond: "photo", cadastre: true, courbes: true, profils: true };
 
@@ -25,6 +25,10 @@ function calculer() {
   majProfil(); redessiner(); if (EN3D) vue3.suivre();
 }
 function calculerPlan() {
+  resoudre();
+  if (complet() && suivreTalus()) { resoudre(); suivreTalus(); }
+}
+function resoudre() {
   const S = trace && survol ? [...etat.sommets, survol] : etat.sommets;
   plan = null;
   if (S.length > 1 && !repere) repere = creerRepere([S[0].x, S[0].y]);
@@ -73,6 +77,43 @@ function surAxe(s) {
   while (b - a > 1) { const m = (a + b) >> 1; if (S[m].s <= s) a = m; else b = m; }
   const p = S[a], q = S[b], t = Math.max(0, Math.min(1, (s - p.s) / (q.s - p.s || 1))), l = (u, v) => u + (v - u) * t;
   return { p: [l(p.q[3][0], q.q[3][0]), l(p.q[3][1], q.q[3][1])], d: Math.atan2(q.q[3][1] - p.q[3][1], q.q[3][0] - p.q[3][0]), z: l(p.z, q.z), tn: l(p.tn, q.tn) };
+}
+// ---- Talus. D'un côté, un talus est la suite des profils tous en déblai, ou tous en remblai : c'est ce qui fixe sa longueur.
+const NATURES = ["deblai", "remblai"], coteTalus = (t) => (t.gauche ? 0 : 1), natureTalus = (t) => (t.deblai ? 0 : 1);
+const talusDe = (c) => talusA(c.cote, plan.stations.indexOf(stationA(c.s)));
+function talusA(cote, n) {
+  const S = plan.stations, d = S[n].deblai[cote]; let a = n, b = n; while (a > 0 && S[a - 1].deblai[cote] === d) a--; while (b < S.length - 1 && S[b + 1].deblai[cote] === d) b++;
+  return { cote, a, b, s0: S[a].s, s1: S[b].s, nature: d ? 0 : 1 };
+}
+const reglesDe = (t) => etat.sections.filter((r, i) => coteTalus(r) === t.cote && natureTalus(r) === t.nature && plan.sections[i][0] <= t.s1 && plan.sections[i][1] >= t.s0);
+// Portée d'un réglage : le talus et la moitié de ses voisins, où il est sans effet. Le talus peut ainsi s'allonger un peu sans la quitter.
+function porteeTalus(t) {
+  const S = plan.stations, milieu = (n) => { const v = talusA(t.cote, n); return (v.s0 + v.s1) / 2; };
+  return { de: enPlan(t.a ? milieu(t.a - 1) : 0), a: enPlan(t.b < S.length - 1 ? milieu(t.b + 1) : plan.longueur), en: enPlan((t.s0 + t.s1) / 2) };
+}
+function reglerTalus(t, valeur) {
+  const R = reglesDe(t), e = porteeTalus(t); etat.sections = etat.sections.filter((r) => !R.includes(r));
+  if (valeur) etat.sections.push({ gauche: t.cote === 0, droite: t.cote === 1, [NATURES[t.nature]]: valeur, ...e });
+}
+// Après un calcul, chaque réglage suit son talus. Rend vrai s'il faut recalculer.
+function suivreTalus() {
+  let change = false;
+  etat.sections.forEach((r, i) => {
+    if (!r.en) return;
+    const [s0, s1] = plan.sections[i], c = coteTalus(r), oui = natureTalus(r) === 0, p = versLocal(r.en), S = plan.stations; let n = -1, d = Infinity;
+    S.forEach((q, j) => { if (q.deblai[c] === oui && q.s >= s0 && q.s <= s1) { const e = Math.hypot(q.q[3][0] - p[0], q.q[3][1] - p[1]); if (e < d) { d = e; n = j; } } });
+    if (n < 0) return; // plus de talus de ce sens ici : le réglage attend
+    const t = talusA(c, n);
+    if (t.s0 < s0 - 0.2 || t.s1 > s1 + 0.2 || S.some((q, j) => (j < t.a || j > t.b) && q.deblai[c] === oui && q.s > s0 + 0.2 && q.s < s1 - 0.2)) { Object.assign(r, porteeTalus(t)); change = true; }
+  });
+  return change;
+}
+// ---- Élément de l'axe en plan : une droite, ou une courbe avec ses clothoïdes, d'un seul tenant.
+function elementA(s) {
+  const T = plan.troncons, i = Math.max(0, T.findIndex((t) => s <= t.s1 + 1e-6)), pareil = (t) => t && t.courbe && T[i].courbe && t.sens === T[i].sens; let a = i, b = i; while (pareil(T[a - 1])) a--; while (pareil(T[b + 1])) b++;
+  const e = { courbe: T[i].courbe, de: T[a].de, a: T[b].a, s0: T[a].s0, s1: T[b].s1 };
+  if (e.courbe) e.sommet = plan.raccords.reduce((m, r, j) => (r.r && Math.abs(r.s - (e.s0 + e.s1) / 2) < Math.abs(plan.raccords[m].s - (e.s0 + e.s1) / 2) ? j : m), plan.raccords.findIndex((r) => r.r)), e.sommet = plan.raccords[e.sommet].meneur;
+  return e;
 }
 function viderAxe() { etat.sommets = []; etat.passages = []; etat.sections = []; }
 const enPlan = (s) => deLocal(surAxe(s).p);
