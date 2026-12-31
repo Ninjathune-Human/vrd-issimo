@@ -1,6 +1,7 @@
 // Projet : sommets de l'axe en Mercator, réglages, calcul, historique, enregistrement dans le navigateur.
 const VOIES = {
   montagne: { nom: "Relief difficile", chaussee: 5.5, accotement: 1, vitesse: 40, vitesses: [30, 40, 50, 60] },
+  chemin: { nom: "Chemin étroit", chaussee: 4, accotement: 0.5, vitesse: 20, vitesses: [20, 30] },
   desserte: { nom: "Desserte", chaussee: 6, accotement: 1, vitesse: 30, vitesses: [20, 30, 40, 50] },
   r2: { nom: "Route R2", chaussee: 6.5, accotement: 2.75, vitesse: 70, vitesses: [70, 80, 90] },
   r1: { nom: "Route R1", chaussee: 7, accotement: 2.75, vitesse: 90, vitesses: [90] },

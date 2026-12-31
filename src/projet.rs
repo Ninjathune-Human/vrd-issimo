@@ -33,7 +33,7 @@ pub struct SommetProjet {
 
 #[derive(Deserialize, Clone, Copy, Debug, Default, PartialEq)]
 #[serde(rename_all = "lowercase")]
-pub enum TypeVoie { Desserte, #[default] Montagne, R2, R1 }
+pub enum TypeVoie { Chemin, Desserte, #[default] Montagne, R2, R1 }
 
 #[derive(Deserialize, Clone, Debug, Default)]
 pub struct Reglages {
@@ -177,6 +177,8 @@ impl Reglages {
         };
         let axe = |interieur: f64| (interieur + self.chaussee / 2.0 + self.surlargeur_interieure(interieur)).ceil();
         match self.voie {
+            // Une voie étroite, pour véhicules légers et petits camions : 4 m de chaussée, 7 m dans les lacets.
+            TypeVoie::Chemin => n(6.0, 15.0, 0.0, 0.16, 40.0),
             TypeVoie::Desserte => n(axe(11.0), 30.0, 0.0, 0.12, 60.0),
             TypeVoie::Montagne => {
                 let interieur = match self.lacets { Lacets::Partage => 6.5, Lacets::Semi => 11.0, Lacets::Autocar => 13.5 };
@@ -195,7 +197,7 @@ impl Reglages {
         let v = self.vitesse / 3.6;
         let frein = if self.vitesse <= 50.0 { 0.46 } else if self.vitesse <= 70.0 { 0.44 } else { 0.41 };
         let arret = 1.8 * v + 1.2 * v * v / (2.0 * 9.81 * frein);
-        let confort = if matches!(self.voie, TypeVoie::Montagne | TypeVoie::Desserte) { 0.5 } else { 0.3 };
+        let confort = if matches!(self.voie, TypeVoie::Montagne | TypeVoie::Desserte | TypeVoie::Chemin) { 0.5 } else { 0.3 };
         let rond = |r: f64| { let pas = if r > 1000.0 { 100.0 } else { 10.0 }; (r / pas).ceil() * pas };
         let saillant = rond(arret * arret / (2.0 * (1.1f64.sqrt() + 0.5f64.sqrt()).powi(2)));
         (arret, self.saillant.unwrap_or(saillant), self.rentrant.unwrap_or(rond(v * v / confort)))
@@ -215,6 +217,7 @@ impl Reglages {
     pub fn surlargeur(&self, r: f64) -> f64 {
         let ri = (r - self.chaussee / 2.0).max(1.0);
         match self.voie {
+            TypeVoie::Chemin => return if r < 100.0 { (30.0 / r).min(3.0) } else { 0.0 },
             TypeVoie::Desserte => return self.surlargeur_interieure(ri),
             TypeVoie::Montagne if ri < 200.0 => return self.surlargeur_interieure(ri),
             _ => {}
@@ -225,7 +228,7 @@ impl Reglages {
 
     /// Dévers vers l'intérieur d'une courbe de rayon `r`, `None` si le profil en toit suffit.
     fn devers_courbe(&self, r: f64) -> Option<f64> {
-        let (rdn, plein) = match self.voie { TypeVoie::Desserte => return None, TypeVoie::Montagne | TypeVoie::R2 => (400.0, 125.0), TypeVoie::R1 => (400.0, 240.0) };
+        let (rdn, plein) = match self.voie { TypeVoie::Chemin | TypeVoie::Desserte => return None, TypeVoie::Montagne | TypeVoie::R2 => (400.0, 125.0), TypeVoie::R1 => (400.0, 240.0) };
         (r < rdn).then(|| (0.025 + 0.045 * (1.0 / r.max(plein) - 1.0 / rdn) / (1.0 / plein - 1.0 / rdn)).min(0.07))
     }
 
@@ -468,6 +471,15 @@ fn simple(v: &Virement, p: &[SommetProjet], t1: P2, t2: P2, r: f64, g: &Reglages
     Simple { lc, angle, l, avant: t - l, apres: t - scal(moins(v.b, vers(v.a, t1, l)), t2) }
 }
 
+/// Rayon de l'arc tangent à l'alignement `k` et à ses deux voisins, si ses deux virages sont simples, sans clothoïde et du même côté.
+fn arc_commun(v1: &Virement, v2: &Virement, (b, a): &(Vec<Option<Boucle>>, Vec<Alignement>), k: usize, p: &[SommetProjet], g: &Reglages) -> Option<f64> {
+    if b[k - 1].is_some() || b[k].is_some() || v1.membres.len() + v2.membres.len() != 2 || a[k].l <= 0.0 { return None; }
+    let (f1, f2) = (virer(a[k - 1].t, a[k].t), virer(a[k].t, a[k + 1].t));
+    if f1 * f2 <= 0.0 || f1.abs().min(f2.abs()) < ALIGNE { return None; }
+    let r = a[k].l / ((f1.abs() / 2.0).tan() + (f2.abs() / 2.0).tan());
+    [v1, v2].iter().all(|q| p[q.membres[0]].lc.unwrap_or_else(|| g.clothoide(r)) == 0.0).then_some(r)
+}
+
 /// Axe qui passe toujours, sans jamais descendre sous le rayon minimal : un rayon trop grand pour sa place se réduit,
 /// deux virages trop proches se fondent en un seul, et un bout trop court s'allonge jusqu'à la fin de sa courbe.
 /// Les branches d'un lacet pivotent pour arriver tangentes à la boucle, sans contre-courbe.
@@ -514,6 +526,10 @@ fn batir_axe(p: &[SommetProjet], g: &Reglages) -> Option<(Axe, Vec<Raccord>)> {
                 let plancher = n.seconde / 3.0;
                 let droite = if k > 0 && k < m && manque(0.0, n.seconde, &rayons) <= 0.0 { n.seconde } else { plancher };
                 if manque(1.0, droite, &rayons) <= 0.0 { continue; }
+                // Deux sommets voisins du même côté, sans place pour une droite : un seul arc, tangent aux trois côtés.
+                if let Some(r) = (k > 0 && k < m).then(|| arc_commun(&v[k - 1], &v[k], &lignes(&v, debut, fin, &rayons), k, p, g)).flatten() {
+                    if r >= n.r_min && rayons[k - 1] >= r * 0.999 && rayons[k] >= r * 0.999 { rayons[k - 1] = r; rayons[k] = r; continue; }
+                }
                 let reste = manque(0.0, droite, &rayons);
                 if reste > 0.0 {
                     // Même au minimum, pas la place : deux virages voisins se fondent, un bout de l'axe s'allonge.
@@ -988,11 +1004,11 @@ fn coupe(q: &Profil, (z, p): (f64, f64), g: &Reglages) -> Coupe {
     Coupe { projet: [pg, bg, rg, P { d: 0.0, z }, rd, bd, pd], deblai: [dg, dd], ouvert: [og, od] }
 }
 
-/// Ligne des terrassements : le projet, avec le fond de forme sous la chaussée.
+/// Ligne des terrassements : le projet, avec le fond de forme sous toute la plate-forme, accotements compris, comme dans Covadis.
 fn arase(c: &Coupe, structure: f64) -> [P; 9] {
     let [pg, bg, rg, a, rd, bd, pd] = c.projet;
     let fond = |p: P, d: f64| P { d: p.d + d, z: p.z - structure };
-    [pg, bg, rg, fond(rg, 1e-4), fond(a, 0.0), fond(rd, -1e-4), rd, bd, pd]
+    [pg, bg, fond(bg, 1e-4), fond(rg, 1e-4), fond(a, 0.0), fond(rd, -1e-4), fond(bd, -1e-4), bd, pd]
 }
 
 /// Volumes par la moyenne des surfaces de deux profils successifs.

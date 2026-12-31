@@ -124,7 +124,7 @@ function dessinerAxe() {
     const r = plan && plan.raccords[i], pris = choix && choix.type === "sommet" && choix.i === i;
     if (r && !trace && poigneeVisible(i)) {
       const a = poigneeRayon(i); ctx.beginPath(); ctx.rect(a[0] - 4.5, a[1] - 4.5, 9, 9); ctx.fillStyle = "#FFF"; ctx.fill(); ctx.strokeStyle = "#171C1A"; ctx.lineWidth = 2; ctx.stroke();
-      ecrire(`R ${nb(r.r)}`, placeRayon(s, a), "#171C1A");
+      ecrire(`R ${nb(r.r, r.r < 20 ? 1 : 0)}`, placeRayon(s, a), "#171C1A");
     }
     ctx.beginPath(); ctx.arc(s[0], s[1], 7, 0, 2 * Math.PI); ctx.fillStyle = pris ? TEINTES.accent : "#FFF"; ctx.fill(); ctx.strokeStyle = pris ? "#FFF" : "#171C1A"; ctx.lineWidth = 2; ctx.stroke();
   });

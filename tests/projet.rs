@@ -482,3 +482,29 @@ fn peignes_aux_points_caracteristiques() {
     let v = plan(&d, &relief(|x, y| 100.0 + 0.02 * x + 0.01 * y + 2.0 * (x / 30.0).sin())).volumes;
     assert!(v.solde.abs() < 0.01 * (v.deblai + v.remblai) + 1.0, "{v:?}");
 }
+
+/// Chemin étroit : 4 m de chaussée, lacet de 6 m de rayon, surlargeur de 3 m, et fond de forme jusqu'au bord des accotements.
+#[test]
+fn chemin_etroit() {
+    let mut d = demande(vec![sommet(0.0, 0.0), sommet(80.0, 0.0), sommet(80.0, 14.0), sommet(0.0, 16.0)]);
+    d.reglages = Reglages { voie: TypeVoie::Chemin, chaussee: 4.0, accotement: 0.5, vitesse: 20.0, devers: 0.0, ..d.reglages };
+    let (p, e) = etudier(&d, &relief(|x, y| 100.0 + 0.02 * x + 0.05 * y)).unwrap();
+    let e = e.unwrap();
+    assert_eq!(p.r_min, 6.0);
+    let r = &p.raccords[1];
+    assert!(r.r >= 6.0 && r.r < 9.0 && r.sl == 3.0, "{r:?}");
+    let t = e.travers(20.0);
+    let large = |l: &[[f64; 2]], z: f64| l.iter().filter(|q| (q[1] - z).abs() < 0.021).map(|q| q[0]).fold((f64::MAX, f64::MIN), |m, v| (m.0.min(v), m.1.max(v)));
+    let (a, b) = large(&t.arase, t.z - 0.4);
+    assert!((b - a - 5.0).abs() < 0.01, "{a} {b}");
+}
+
+/// Deux sommets au fond d'un lacet : un seul arc tangent aux trois côtés, pas deux courbes séparées par un bout de droite.
+#[test]
+fn deux_sommets_un_seul_arc() {
+    let mut d = demande(vec![sommet(0.0, 0.0), sommet(80.0, 0.0), sommet(84.0, 17.0), sommet(0.0, 30.0)]);
+    d.reglages = Reglages { voie: TypeVoie::Chemin, chaussee: 4.0, accotement: 0.5, vitesse: 20.0, ..d.reglages };
+    let p = plan(&d, &relief(|x, y| 100.0 + 0.02 * x + 0.05 * y));
+    assert_eq!(p.troncons.iter().map(|t| t.courbe).collect::<Vec<_>>(), [false, true, false]);
+    assert!(p.raccords[1].r > 8.0 && (p.raccords[1].r - p.raccords[2].r).abs() < 1e-9, "{:?}", p.raccords);
+}

@@ -268,15 +268,17 @@ fn rive(q: &Station, cote: usize) -> (f64, f64) {
 }
 
 /// Tronçon de la courbe projet : pente, ou cercle de raccordement.
+/// Pente (m/m), ou rayon du cercle : positif en creux, négatif en sommet, comme dans Covadis.
 enum Troncon { Pente(f64), Cercle(f64) }
 
 fn troncons(e: &Etude) -> Vec<(f64, f64, Troncon)> {
     let l = &e.long;
     let mut out = Vec::new();
+    let pente = |i: usize| (l[i + 1].z - l[i].z) / (l[i + 1].s - l[i].s);
     for i in 0..l.len() - 1 {
         let (de, a) = (cercle(l, i).map_or(l[i].s, |c| c.a), cercle(l, i + 1).map(|c| (c.de, c.a)));
-        out.push((de, a.map_or(l[i + 1].s, |c| c.0), Troncon::Pente((l[i + 1].z - l[i].z) / (l[i + 1].s - l[i].s))));
-        if let Some((b, c)) = a { out.push((b, c, Troncon::Cercle(l[i + 1].r))); }
+        out.push((de, a.map_or(l[i + 1].s, |c| c.0), Troncon::Pente(pente(i))));
+        if let Some((b, c)) = a { out.push((b, c, Troncon::Cercle(if pente(i + 1) > pente(i) { l[i + 1].r } else { -l[i + 1].r }))); }
     }
     out
 }
@@ -306,12 +308,14 @@ fn affecte<'a>(e: &Etude, types: &'a [ProfilType], q: &Station, cote: usize) -> 
 /// Pente de talus : en %, comme Covadis la demande, avec le nom du mur.
 fn pente_talus(t: &Talus) -> String { format!("{} %{}", nb(100.0 * t.p, 2), t.nom.as_ref().map_or(String::new(), |n| format!(" ({n}, fruit 1/{})", nb(t.p, 0)))) }
 
-/// Lignes « Projet » et « Fond de forme » du demi-profil, depuis l'axe. Le bord du fond de forme a un fruit de 1/1000.
-fn plateforme_type(e: &Etude) -> ([[f64; 2]; 3], [[f64; 2]; 3]) {
+/// Lignes « Projet » et « Fond de forme » du demi-profil, depuis l'axe. Le fond de forme passe sous l'accotement ; son bord a un fruit de 1/1000.
+fn plateforme_type(e: &Etude) -> ([[f64; 2]; 3], [[f64; 2]; 4]) {
     let g = &e.reglages;
     let (c, d) = (g.chaussee / 2.0, g.devers);
     let rive = [c, -c * d];
-    ([[0.0, 0.0], rive, [c + g.accotement, rive[1] - g.accotement * d.max(0.04)]], [[0.0, -g.structure], [c - g.structure / 1000.0, rive[1] - g.structure], rive])
+    let bord = [c + g.accotement, rive[1] - g.accotement * d.max(0.04)];
+    let recul = g.structure / 1000.0;
+    ([[0.0, 0.0], rive, bord], [[0.0, -g.structure], [c - recul, rive[1] - g.structure], [bord[0] - recul, bord[1] - g.structure], bord])
 }
 
 // ---------------------------------------------------------------- profil en long dessiné
@@ -342,8 +346,8 @@ fn profil_en_long(e: &Etude) -> String {
     let t = tabules(e);
     type Cote = Box<dyn Fn(&Station) -> String>;
     let debout: [(&str, Cote); 6] = [
-        ("Altitudes TN", Box::new(|q| nb(q.tn, 2))), ("Altitudes projet", Box::new(|q| nb(q.z, 2))), ("Écarts projet - TN", Box::new(|q| nb(q.z - q.tn, 2))),
-        ("Distances cumulées", Box::new(|q| nb(q.s, 2))), ("Dévers gauche (%)", Box::new(|q| nb(100.0 * rive(q, 0).1, 2))), ("Dévers droit (%)", Box::new(|q| nb(100.0 * rive(q, 1).1, 2)))];
+        ("Altitudes TN", Box::new(|q| nb(q.tn, 2))), ("Altitudes Projet", Box::new(|q| nb(q.z, 2))), ("Écarts Projet - TN", Box::new(|q| nb(q.z - q.tn, 2))),
+        ("Abscisses", Box::new(|q| nb(q.s, 2))), ("Dévers Gauche (%)", Box::new(|q| nb(100.0 * rive(q, 0).1, 2))), ("Dévers Droit (%)", Box::new(|q| nb(100.0 * rive(q, 1).1, 2)))];
     let mut haut = 0.0;
     let mut bande = |d: &mut Dxf, h: f64, nom: &str| {
         let milieu = haut - h / 2.0;
@@ -352,7 +356,7 @@ fn profil_en_long(e: &Etude) -> String {
         d.texte("VRD_PL_TEXTES", [-22.0, milieu], 1.0, false, nom);
         milieu
     };
-    let m = bande(&mut d, 5.0, "Numéros de profils");
+    let m = bande(&mut d, 5.0, "Numéro de profils en travers");
     // Les cotes de profils trop proches s'écartent, reliées à leur vraie place par un trait brisé.
     let mut places: Vec<f64> = Vec::new();
     for (_, q) in &t { places.push(places.last().map_or(q.s, |p| q.s.max(p + 1.5))); }
@@ -360,24 +364,24 @@ fn profil_en_long(e: &Etude) -> String {
         d.texte("VRD_PL_TEXTES", [*x, m - 0.4], 1.0, true, &format!("P{}", t.n));
         d.plane("VRD_PL_RAPPEL", &[[q.s, 0.0], [*x, -0.8]]);
     }
-    for (nom, cote) in &debout {
-        let m = bande(&mut d, 8.0, nom);
-        for ((_, q), x) in t.iter().zip(&places) { d.texte("VRD_PL_TEXTES", [*x, m], 1.0, true, &cote(q)); }
-    }
+    // Lignes du cartouche dans l'ordre de Covadis : les dévers viennent en dernier.
+    let cotes = |d: &mut Dxf, m: f64, cote: &Cote| for ((_, q), x) in t.iter().zip(&places) { d.texte("VRD_PL_TEXTES", [*x, m], 1.0, true, &cote(q)); };
+    for (nom, cote) in &debout[..4] { let m = bande(&mut d, 8.0, nom); cotes(&mut d, m, cote); }
     let m = bande(&mut d, 5.0, "Distances partielles");
     for w in t.windows(2) { d.dans("VRD_PL_TEXTES", [w[0].1.s, w[1].1.s], m, &[nb(w[1].1.s - w[0].1.s, 2)]); }
     let limite = |d: &mut Dxf, x: f64, m: f64| d.plane("VRD_PL_CARTOUCHE", &[[x, m - 3.0], [x, m + 3.0]]);
     let m = bande(&mut d, 6.0, "Pentes et rampes");
     for (a, b, q) in troncons(e) {
         limite(&mut d, b, m);
-        d.dans("VRD_PL_TEXTES", [a, b], m, &[match q { Troncon::Pente(p) => format!("{} %", nb(100.0 * p, 3)), Troncon::Cercle(r) => format!("R {}", nb(r, 0)) }, format!("L {}", nb(b - a, 2))]);
+        d.dans("VRD_PL_TEXTES", [a, b], m, &[match q { Troncon::Pente(p) => format!("{} {} %", if p < 0.0 { "PENTE" } else { "RAMPE" }, nb(100.0 * p, 3)), Troncon::Cercle(r) => format!("RC = {}", nb(r, 2)) }, format!("L = {}", nb(b - a, 2))]);
     }
-    let m = bande(&mut d, 6.0, "Alignements et courbes");
+    let m = bande(&mut d, 6.0, "Alignements droits et courbes");
     for q in e.axe.elements() {
         limite(&mut d, q.s + q.l, m);
         let r = 1.0 / q.k0.abs().max(q.k1.abs());
-        d.dans("VRD_PL_TEXTES", [q.s, q.s + q.l], m, &[match nom_element(q) { "Droite" => "Droite".into(), "Arc" => format!("R {}", nb(r, 2)), _ => format!("A {}", nb((r * q.l).sqrt(), 2)) }, format!("L {}", nb(q.l, 2))]);
+        d.dans("VRD_PL_TEXTES", [q.s, q.s + q.l], m, &[match nom_element(q) { "Droite" => "DROITE".into(), "Arc" => format!("R = {}", nb(r, 2)), _ => format!("A = {}", nb((r * q.l).sqrt(), 2)) }, format!("L = {}", nb(q.l, 2))]);
     }
+    for (nom, cote) in &debout[4..] { let m = bande(&mut d, 8.0, nom); cotes(&mut d, m, cote); }
     for (_, q) in &t { d.plane("VRD_PL_RAPPEL", &[[q.s, 0.0], [q.s, y(q.z.max(q.tn))]]); }
     d.fini()
 }
@@ -399,7 +403,7 @@ fn dessin_types(e: &Etude, types: &[ProfilType]) -> String {
             d.texte("VRD_PT_TEXTES", [x + b[0] + 2.0 / q.p + 2.6, b[1] + sens], 0.15, false, &format!("{} {}", if sens > 0.0 { "Déblai" } else { "Remblai" }, pente_talus(q)));
         }
         d.texte("VRD_PT_TEXTES", [x + b[0] / 2.0, 3.2], 0.3, false, &t.nom);
-        for (p, v, o) in [(projet[1], "BORD_CHAUSSEE", 0.35), (projet[2], "BORD_PLATEFORME", 0.7)] { d.texte("VRD_PT_TEXTES", [x + p[0], p[1] + o], 0.12, false, v); }
+        for (p, v, o) in [(projet[1], "CHAUSSÉE", 0.35), (projet[2], "ACCOTEMENT", 0.7)] { d.texte("VRD_PT_TEXTES", [x + p[0], p[1] + o], 0.12, false, v); }
     }
     d.fini()
 }
@@ -422,10 +426,10 @@ fn fiche(x: &Export, e: &Etude, types: &[ProfilType]) -> String {
         "   Choisir du côté de l'axe la polyligne Projet, puis Fond de forme ; répondre Entrée pour Talus.\n",
         "   Créer les talus avec l'assistant de création d'un talus, au bord de la plate-forme, avec les pentes du tableau : il pose\n",
         "   aussi le point de test et les entrées en terre.\n",
-        "5. Typer les deux points BORD_CHAUSSEE et BORD_PLATEFORME, et construire le fond de forme par rapport à la chaussée.\n",
+        "5. Typer les deux points CHAUSSÉE et ACCOTEMENT, et construire le fond de forme par rapport à la chaussée.\n",
         "6. Affecter les demi-profils aux tabulations, à gauche et à droite, avec le décapage.\n",
         "7. Associer aux points typés leur trajectoire 3D de 2-plan-3d.dxf, qui porte dévers et surlargeurs :\n",
-        "   BORD_CHAUSSEE suit VRD_RIVE_G et VRD_RIVE_D, BORD_PLATEFORME suit VRD_ACCOTEMENT_G et VRD_ACCOTEMENT_D.\n",
+        "   CHAUSSÉE suit VRD_RIVE_G et VRD_RIVE_D, ACCOTEMENT suit VRD_ACCOTEMENT_G et VRD_ACCOTEMENT_D.\n",
         "   Sinon, saisir les dévers et les largeurs du tableau.\n",
         "8. Calculer, puis comparer les volumes à ceux de la fin de cette fiche.\n\n"));
 
@@ -445,7 +449,7 @@ fn fiche(x: &Export, e: &Etude, types: &[ProfilType]) -> String {
     }
     let _ = writeln!(o, "Un sommet est le croisement de deux pentes : la route passe au-dessus ou au-dessous, sur le cercle.\n\nÉléments\n{:<12}{:>12}{:>12}{:>12}{:>14}", "Type", "Abs. début", "Abs. fin", "Longueur", "Valeur");
     for (a, b, q) in troncons(e) {
-        let (nom, v) = match q { Troncon::Pente(p) => (if p < 0.0 { "Pente" } else { "Rampe" }, format!("{} %", nb(100.0 * p, 4))), Troncon::Cercle(r) => ("Cercle", format!("R {}", nb(r, 2))) };
+        let (nom, v) = match q { Troncon::Pente(p) => (if p < 0.0 { "Pente" } else { "Rampe" }, format!("{} %", nb(100.0 * p, 4))), Troncon::Cercle(r) => (if r < 0.0 { "Saillant" } else { "Rentrant" }, format!("R {}", nb(r.abs(), 2))) };
         let _ = writeln!(o, "{:<12}{:>12}{:>12}{:>12}{:>14}", nom, nb(a, 4), nb(b, 4), nb(b - a, 4), v);
     }
 

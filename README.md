@@ -22,7 +22,7 @@
 - Profils en long et en travers, volumes, surfaces de murs, points à revoir (rayons, pentes, talus sans entrée en terre).
 - Vue 3D : terrain relevé, déblais, remblais et chaussée, bâtiments de la BD TOPO, en rouge ceux que le projet touche.
 - Relief difficile (ARP 2022, chapitre 6) : largeurs selon les fonctions, 10 % ou 8 % de pente, lacets à 6,50 m de rayon intérieur sur 8 m de chaussée, clothoïdes facultatives. Pente et rayon limites se modifient.
-- Valeurs R1 et R2 : ARP 2022 (Cerema). Desserte : valeurs usuelles, girations d'une voie engins (11 m à l'intérieur, S = 15 / R).
+- Valeurs R1 et R2 : ARP 2022 (Cerema). Desserte : valeurs usuelles, girations d'une voie engins (11 m à l'intérieur, S = 15 / R). Chemin étroit : 4 m de chaussée, 6 m de rayon à l'axe, 16 % de pente.
 - Moteur Rust compilé en WebAssembly, un seul fichier `index.html`, PC, iPad et iPhone. Le projet reste dans le navigateur.
 
 Outil d'esquisse : les volumes dépendent du relief de l'IGN et ne remplacent ni un levé ni une étude géotechnique.
