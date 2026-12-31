@@ -83,7 +83,7 @@ pub unsafe extern "C" fn travers_json(p: *const u8, n: usize) -> *const u8 {
     appel(p, n, |d: EnTravers| ETUDE.with(|e| e.borrow().as_ref().map(|e| e.travers(d.s))))
 }
 
-/// Texte du fichier LandXML ou DXF du dernier projet calculé.
+/// Fichiers d'export du dernier projet calculé : nom et contenu de chacun.
 ///
 /// # Safety
 /// `p` doit pointer vers `n` octets lisibles.

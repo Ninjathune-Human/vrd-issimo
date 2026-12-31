@@ -120,7 +120,7 @@ pub struct Passage {
 }
 
 /// Talus : hauteur sur base, et nom de l'ouvrage s'il s'agit d'un mur (hauteur 1000 pour base 1, jamais vertical).
-#[derive(Deserialize, Clone, Debug, Default)]
+#[derive(Deserialize, Clone, Debug, Default, PartialEq)]
 pub struct Talus { pub p: f64, pub nom: Option<String> }
 
 /// Talus propres à une section d'axe, entre deux points et d'un côté ou des deux. La dernière section l'emporte.
@@ -365,7 +365,7 @@ struct Profil { s: f64, x: f64, y: f64, a: f64, /// Courbure, et pentes transver
     talus: [[f64; 2]; 2], section: [Option<usize>; 2], tn: Vec<P>, decape: Vec<P>, z_tn: f64 }
 
 /// Dernier projet calculé, pour lire ses profils en travers.
-pub struct Etude { profils: Vec<Profil>, z: Vec<(f64, f64)>, reglages: Reglages, /// Axe en plan et ligne rouge exacts, droites et courbes alternées.
+pub struct Etude { profils: Vec<Profil>, z: Vec<(f64, f64)>, pub reglages: Reglages, pub sections: Vec<SectionTalus>, pub volumes: Volumes, /// Axe en plan et ligne rouge exacts, droites et courbes alternées.
     pub axe: Axe, pub long: Vec<SommetLong>, pub stations: Vec<Station>, pub tabulation: Vec<Tabule> }
 
 #[derive(Serialize)]
@@ -1056,7 +1056,7 @@ pub fn etudier(d: &Demande, relief: &Relief) -> Option<(Plan, Option<Etude>)> {
         let (sin, cos) = q.a.sin_cos();
         plan.stations.push(Station {
             s: q.s, tn: q.z_tn, z: z.0, deblai: c.deblai, ouvert: c.ouvert, mur, section: q.section,
-            q: c.projet.map(|p| [au_dixieme(q.x + p.d * sin), au_dixieme(q.y - p.d * cos), (p.z * 1000.0).round() / 1000.0]),
+            q: c.projet.map(|p| [au_dixieme(q.x + p.d * sin), au_dixieme(q.y - p.d * cos), au_dixieme(p.z)]),
         });
         // Une alerte par talus ouvert, au premier profil concerné.
         for (i, nom) in ["gauche", "droit"].iter().enumerate() {
@@ -1067,8 +1067,8 @@ pub fn etudier(d: &Demande, relief: &Relief) -> Option<(Plan, Option<Etude>)> {
     }
     plan.alertes.sort_by(|a, b| a.s.total_cmp(&b.s));
     courbes_projet(&mut plan, d.equidistance, d.maitresse);
-    let (stations, tabulation) = (plan.stations.clone(), plan.tabulation.clone());
-    Some((plan, Some(Etude { profils, z: cotes, reglages: g.clone(), long: sommets_utiles(pl), axe, stations, tabulation })))
+    let (stations, tabulation, volumes) = (plan.stations.clone(), plan.tabulation.clone(), plan.volumes);
+    Some((plan, Some(Etude { profils, z: cotes, reglages: g.clone(), sections: d.sections.clone(), volumes, long: sommets_utiles(pl), axe, stations, tabulation })))
 }
 
 /// Ligne rouge sans les sommets où la pente ne change pas.

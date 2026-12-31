@@ -427,22 +427,32 @@ fn droites_et_courbes_alternees() {
 }
 
 #[test]
-fn export_landxml_et_dxf() {
-    use vrd_issimo::export::{exporter, Export, Format};
+fn export_pour_covadis() {
+    use vrd_issimo::export::{exporter, Export};
     let r = relief(versant);
     let mut d = demande(vec![sommet(0.0, 0.0), sommet(150.0, 0.0), sommet(150.0, 90.0), sommet(10.0, 90.0)]);
     d.reglages.voie = TypeVoie::Montagne;
-    let e = etudier(&d, &r).unwrap().1.unwrap();
-    let texte = |format| exporter(&Export { format, e0: 1_032_500.0, n0: 6_298_800.0, date: "2026-12-31".into(), heure: "10:00:00".into() }, &e, &r);
-    let x = texte(Format::Landxml);
-    // Nord puis est ; un élément par droite et par arc, un cercle par rupture de pente, trois surfaces.
+    d.sections = vec![SectionTalus { de: [40.0, 0.0], a: [100.0, 0.0], gauche: true, droite: false, deblai: Talus { p: 1000.0, nom: Some("Berlinoise".into()) }, remblai: Talus { p: 1000.0, nom: Some("Terre armée".into()) } }];
+    let (p, e) = etudier(&d, &r).unwrap();
+    let e = e.unwrap();
+    let f = exporter(&Export { e0: 1_032_500.0, n0: 6_298_800.0, date: "2026-12-31".into(), heure: "10:00:00".into() }, &e, &r);
+    assert_eq!(f.len(), 5);
+    for (nom, t) in &f { assert!(!t.contains("NaN") && !t.contains("inf"), "{nom}"); }
+    // LandXML : nord puis est ; un élément par droite et par arc, un cercle par rupture de pente, trois surfaces.
+    let x = &f[0].1;
     assert!(x.contains("<Start>6298800.0000000 1032500.0000000</Start>"));
     let n = |t: &str| x.matches(t).count();
     assert_eq!(n("<Line ") + n("<Curve ") + n("<Spiral "), e.axe.elements().len());
-    assert_eq!((n("<PVI>"), n("<CircCurve ")), (2, e.long.len() - 2));
-    assert_eq!(n("<Surface "), 3);
-    assert!(!x.contains("NaN") && !x.contains("inf"));
-    let y = texte(Format::Dxf);
-    assert!(y.starts_with("0\nSECTION\n") && y.ends_with("0\nEOF\n") && !y.contains("NaN"));
-    assert_eq!(y.matches("0\nPOLYLINE\n").count(), y.matches("0\nSEQEND\n").count());
+    assert_eq!((n("<PVI>"), n("<CircCurve "), n("<Surface ")), (2, e.long.len() - 2, 3));
+    for (_, t) in &f[1..4] {
+        assert!(t.starts_with("0\nSECTION\n") && t.ends_with("0\nEOF\n"));
+        assert_eq!(t.matches("0\nPOLYLINE\n").count(), t.matches("0\nSEQEND\n").count());
+    }
+    // Deux demi-profils : le courant, et les murs de la section, à gauche seulement.
+    assert_eq!(f[3].1.matches("0\nPOLYLINE\n").count(), 8);
+    let fiche = &f[4].1;
+    assert!(fiche.contains("déblai 100000,00 % (Berlinoise, fruit 1/1000)"), "{fiche}");
+    let lignes: Vec<_> = fiche.lines().filter(|l| l.starts_with('P') && l.contains("VRD_COURANT")).collect();
+    assert_eq!(lignes.len(), p.tabulation.len());
+    assert_eq!(lignes.iter().filter(|l| l.contains("VRD_SECTION_1")).count(), p.tabulation.iter().filter(|t| t.s > 39.9 && t.s < 100.1).count());
 }

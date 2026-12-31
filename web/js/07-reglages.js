@@ -64,10 +64,22 @@ const coteSection = (s) => (s.gauche && s.droite ? "deux" : s.gauche ? "gauche" 
 const resumerSection = (s, i) => { const [a, b] = plan.sections[i], c = { deux: "Deux côtés", gauche: "Gauche", droite: "Droite" }[coteSection(s)]; return `${c}, ${reperer(a)} à ${reperer(b)}`; };
 
 const ligneRayonLong = (n, o) => (n && n.min ? [ligneNombre({ nom: "Rayon en long", unite: "m", valeur: o.rv, auto: n.r || n.min, decimales: 0, min: 10, max: 50000, aide: `Cercle entre les deux pentes. Au moins ${nb(n.min)} m à ${etat.reglages.vitesse} km/h`, change: (v) => { if (v === undefined) delete o.rv; else o.rv = v; } })] : []);
-function exporter(format) {
-  const [date, heure] = new Date(Date.now() - new Date().getTimezoneOffset() * 6e4).toISOString().slice(0, 19).split("T"), texte = Moteur.appeler("exporter_json", { format, e0: repere.o93[0], n0: repere.o93[1], date, heure });
-  const a = creer("a", { href: URL.createObjectURL(new Blob([texte], { type: format === "dxf" ? "application/dxf" : "application/xml" })), download: format === "dxf" ? "vrd-issimo.dxf" : "vrd-issimo.xml" });
+function exporter() {
+  const [date, heure] = new Date(Date.now() - new Date().getTimezoneOffset() * 6e4).toISOString().slice(0, 19).split("T");
+  const a = creer("a", { href: URL.createObjectURL(archiver(Moteur.appeler("exporter_json", { e0: repere.o93[0], n0: repere.o93[1], date, heure }), date, heure)), download: "vrd-issimo-covadis.zip" });
   a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+}
+// Archive ZIP sans compression.
+const CRC = Uint32Array.from({ length: 256 }, (_, n) => { for (let k = 0; k < 8; k++) n = n & 1 ? 0xEDB88320 ^ (n >>> 1) : n >>> 1; return n; });
+function archiver(fichiers, date, heure) {
+  const [an, mois, jour] = date.split("-").map(Number), [h, m, s] = heure.split(":").map(Number), moment = [h << 11 | m << 5 | s >> 1, (an - 1980) << 9 | mois << 5 | jour], corps = [], table = []; let place = 0, taille = 0;
+  const entete = (champs) => { const o = new Uint8Array(champs.reduce((l, c) => l + c[0], 0)), v = new DataView(o.buffer); let i = 0; for (const [n, x] of champs) { n === 4 ? v.setUint32(i, x, true) : v.setUint16(i, x, true); i += n; } return o; };
+  for (const [nom, texte] of fichiers) {
+    const n = new TextEncoder().encode(nom), d = new TextEncoder().encode(texte); let c = -1; for (const b of d) c = CRC[(c ^ b) & 255] ^ (c >>> 8);
+    const commun = [[2, 20], [2, 0x800], [2, 0], [2, moment[0]], [2, moment[1]], [4, ~c >>> 0], [4, d.length], [4, d.length], [2, n.length], [2, 0]];
+    corps.push(entete([[4, 0x04034B50], ...commun]), n, d); table.push(entete([[4, 0x02014B50], [2, 20], ...commun, [2, 0], [2, 0], [2, 0], [4, 0], [4, place]]), n); place += 30 + n.length + d.length; taille += 46 + n.length;
+  }
+  return new Blob([...corps, ...table, entete([[4, 0x06054B50], [2, 0], [2, 0], [2, fichiers.length], [2, fichiers.length], [4, taille], [4, place], [2, 0]])], { type: "application/zip" });
 }
 const fonction = () => (FONCTIONS.find((f) => f[2] === etat.reglages.chaussee && f[3] === etat.reglages.accotement) || [""])[0];
 function majReglages() {
@@ -142,7 +154,7 @@ function majReglages() {
       ligneNombre({ nom: "Premier numéro", unite: "", valeur: T.premier, decimales: 0, min: 0, max: 9999, change: (v) => { T.premier = Math.round(v); } }));
     if (complet()) corps.append(creer("div", { className: "actions" }, bouton("Ajouter un point de passage", () => ajouterPassage(curseur === null ? plan.longueur / 2 : curseur))));
     if (complet() && repere.lambert) corps.append(titre("Export en Lambert-93"),
-      creer("div", { className: "actions" }, Object.assign(bouton("Exporter en LandXML", () => exporter("landxml")), { title: "Axe en plan, courbe projet et surfaces, repris comme objets par Covadis" }), Object.assign(bouton("Exporter en DXF", () => exporter("dxf")), { title: "Polylignes 3D de l'axe, des bords, des talus et des murs, profils et faces 3D" })));
+      creer("div", { className: "actions" }, Object.assign(bouton("Exporter pour Covadis", exporter), { title: "LandXML, plan 3D, profil en long, profils types et fiche de reconstruction" })));
     if (etat.sommets.length) corps.append(creer("div", { className: "actions" }, bouton("Effacer l'axe", () => { viderAxe(); tracer(false); valider(); })));
   }
 }
