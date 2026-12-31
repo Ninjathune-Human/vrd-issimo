@@ -8,6 +8,11 @@ pub struct SommetLong { pub s: f64, pub z: f64, pub r: f64 }
 #[derive(Clone, Copy, Debug)]
 pub struct Cercle { pub de: f64, pub a: f64, s: f64, z: f64, r: f64, sens: f64 }
 
+impl Cercle {
+    /// Point haut (vrai) ou bas du profil, s'il tombe sur ce cercle.
+    pub fn extremum(&self) -> Option<(f64, bool)> { (self.s > self.de && self.s < self.a).then_some((self.s, self.sens < 0.0)) }
+}
+
 pub fn cercle(pl: &[SommetLong], i: usize) -> Option<Cercle> {
     if i == 0 || i + 1 >= pl.len() || pl[i].r <= 0.0 { return None; }
     let v = pl[i];

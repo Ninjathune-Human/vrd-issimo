@@ -1,5 +1,5 @@
 // Dessin de la carte : fond, courbes de niveau, terrassements, chaussée, axe et poignées.
-const TEINTES = { deblai: "#E08A2E", remblai: "#2E9C7B", projet: "#D3372C", courbe: "#7A4313", accent: "#0A6FE8", alerte: "#B45309" };
+const TEINTES = { deblai: "#E08A2E", remblai: "#2E9C7B", projet: "#D3372C", courbe: "#7A4313", droite: "#22C55E", arc: "#06C4F0", accent: "#0A6FE8", alerte: "#B45309" };
 const police = (t, g = 600) => `${g} ${t}px ${getComputedStyle(document.body).fontFamily}`;
 let etiquettes = []; // pentes affichées, pour les toucher
 const ecranLocal = ([x, y]) => { const { o, l, m } = repere, u = x - l[0], v = y - l[1]; return versEcran([o[0] + m[0] * u + m[2] * v, o[1] + m[1] * u + m[3] * v]); };
@@ -96,7 +96,9 @@ function dessinerAxe() {
   ctx.lineCap = ctx.lineJoin = "round"; ctx.beginPath(); chemin(P);
   ctx.strokeStyle = "rgba(0, 0, 0, .45)"; ctx.lineWidth = 2.6; ctx.stroke(); ctx.strokeStyle = "#FFF"; ctx.lineWidth = 1.1; ctx.stroke();
   if (plan) {
-    ctx.beginPath(); chemin(plan.axe.map(ecranLocal)); ctx.strokeStyle = "#FFF"; ctx.lineWidth = complet() ? 1.6 : 4; ctx.setLineDash(complet() ? [14, 5, 3, 5] : []); ctx.stroke(); ctx.setLineDash([]);
+// Axe : droites en vert, courbes en cyan.
+    const A = plan.axe.map(ecranLocal), l = complet() ? 2.5 : 4; ctx.beginPath(); chemin(A); ctx.strokeStyle = "rgba(10, 16, 14, .7)"; ctx.lineWidth = l + 2; ctx.stroke();
+    ctx.lineWidth = l; ctx.lineCap = "butt"; for (const t of plan.troncons) { ctx.beginPath(); chemin(A.slice(t.de, t.a + 1)); ctx.strokeStyle = t.courbe ? TEINTES.arc : TEINTES.droite; ctx.stroke(); } ctx.lineCap = "round";
   }
   const portee = complet() && choix && (choix.type === "pente" ? [choix.s0, choix.s1] : choix.type === "section" ? bornesSection() : null);
   if (portee) {
@@ -150,9 +152,9 @@ const losange = (g, [x, y], r) => { g.beginPath(); g.moveTo(x, y - r); g.lineTo(
 const stationA = (s) => plan.stations.find((q) => q.s >= s - 1e-6) || plan.stations.at(-1);
 let occupes = []; // points de l'écran pris par les sommets, les poignées et les cotes
 function dessinerTabulation() {
-  // Les points de passage prennent leur place d'abord.
+  // Les points de passage prennent leur place d'abord, puis les points caractéristiques.
   const poses = [], pris = occupes = etat.sommets.flatMap((q, i) => { const s = versEcran([q.x, q.y]); if (trace || !poigneeVisible(i)) return [s]; const a = poigneeRayon(i), [x, y] = placeRayon(s, a); return [s, a, [x - 8, y], [x + 8, y]]; }).concat(plan.passages.map((s) => ecranLocal(surAxe(s).p))); ctx.lineCap = "butt"; ctx.font = police(11); const long = ctx.measureText("0000,00").width;
-  for (const t of [...plan.tabulation].sort((a, b) => (a.passage === null) - (b.passage === null))) {
+  for (const t of [...plan.tabulation].sort((a, b) => rangTabule(a) - rangTabule(b))) {
     const s = stationA(t.s), [a, b] = [s.q[1], s.q[5]].map(ecranLocal), l = dist(a, b) || 1, u = [(a[0] - b[0]) / l, (a[1] - b[1]) / l], passe = t.passage !== null, m = ecranLocal(s.q[3]);
     if (m[0] < -50 || m[0] > W + 50 || m[1] < -50 || m[1] > H + 50) continue;
     if (poses.some((q) => dist(m, q) < 30)) continue;

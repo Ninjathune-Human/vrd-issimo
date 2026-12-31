@@ -2,8 +2,8 @@
 //! et fiche de reconstruction. Coordonnées en Lambert-93.
 
 use crate::axe::{Element, Point, Repere};
-use crate::long::cercle;
-use crate::projet::{Etude, Station, Talus};
+use crate::long::{altitude, cercle};
+use crate::projet::{Etude, Station, Tabule, Talus};
 use crate::relief::Relief;
 use serde::Deserialize;
 use std::collections::HashMap;
@@ -209,18 +209,19 @@ impl Dxf {
 }
 
 fn plan3d(x: &Export, e: &Etude) -> String {
-    let mut d = Dxf::nouveau([x.e0, x.n0], &[("VRD_AXE", 1), ("VRD_AXE_3D", 1), ("VRD_AXE_TN", 32), ("VRD_RIVE_G", 7), ("VRD_RIVE_D", 7), ("VRD_ACCOTEMENT_G", 8), ("VRD_ACCOTEMENT_D", 8),
+    let mut d = Dxf::nouveau([x.e0, x.n0], &[("VRD_AXE", 1), ("VRD_AXE_DROITES", 3), ("VRD_AXE_COURBES", 4), ("VRD_AXE_3D", 1), ("VRD_AXE_TN", 32), ("VRD_RIVE_G", 7), ("VRD_RIVE_D", 7), ("VRD_ACCOTEMENT_G", 8), ("VRD_ACCOTEMENT_D", 8),
         ("VRD_TALUS_DEBLAI", 30), ("VRD_TALUS_REMBLAI", 94), ("VRD_MUR", 6), ("VRD_PROFILS", 5), ("VRD_NUMEROS", 5), ("VRD_MNT_PROJET", 9), ("VRD_MNT_TALUS", 42)]);
     // Axe en plan : droites et arcs exacts, clothoïdes en segments d'un mètre au plus.
+    // Une polyligne entière, à convertir en axe, puis chaque élément à part : droites en vert, courbes en cyan.
+    let points = |q: &Element| -> Vec<([f64; 3], f64)> {
+        let n = if q.k0 == q.k1 { 1 } else { q.l.ceil() as usize };
+        let arc = if q.k0 == q.k1 { (q.k0 * q.l / 4.0).tan() } else { 0.0 };
+        (0..=n).map(|i| { let a = q.en(q.l * i as f64 / n as f64); ([a.x, a.y, 0.0], if i < n { arc } else { 0.0 }) }).collect()
+    };
     let mut axe: Vec<([f64; 3], f64)> = Vec::new();
-    for q in e.axe.elements() {
-        if q.k0 == q.k1 { let a = q.en(0.0); axe.push(([a.x, a.y, 0.0], (q.k0 * q.l / 4.0).tan())); continue; }
-        let n = q.l.ceil() as usize;
-        axe.extend((0..n).map(|i| { let a = q.en(q.l * i as f64 / n as f64); ([a.x, a.y, 0.0], 0.0) }));
-    }
-    let fin = e.axe.en(e.axe.longueur());
-    axe.push(([fin.x, fin.y, 0.0], 0.0));
+    for q in e.axe.elements() { axe.pop(); axe.extend(points(q)); }
     d.polyligne("VRD_AXE", 0, &axe);
+    for q in e.axe.elements() { d.polyligne(if q.k0 == 0.0 && q.k1 == 0.0 { "VRD_AXE_DROITES" } else { "VRD_AXE_COURBES" }, 0, &points(q)); }
 
     let s = &e.stations;
     d.ligne3d("VRD_AXE_3D", s.iter().map(|q| q.q[3]));
@@ -240,9 +241,9 @@ fn plan3d(x: &Export, e: &Etude) -> String {
             i = j;
         }
     }
-    for (n, q) in tabules(e) {
+    for (t, q) in tabules(e) {
         d.ligne3d("VRD_PROFILS", q.q.iter().copied());
-        d.texte("VRD_NUMEROS", [q.q[0][0], q.q[0][1]], 1.0, false, &format!("P{n}"));
+        d.texte("VRD_NUMEROS", [q.q[0][0], q.q[0][1]], 1.0, false, &format!("P{}", t.n));
     }
     d.faces("VRD_MNT_PROJET", &bandes(s, &[1, 2, 3, 4]));
     d.faces("VRD_MNT_TALUS", &bandes(s, &[0, 5]));
@@ -255,8 +256,8 @@ fn plan3d(x: &Export, e: &Etude) -> String {
 fn nb(v: f64, d: usize) -> String { let t = format!("{v:.d$}"); (if t.trim_start_matches(['-', '0', '.']).is_empty() { t.trim_start_matches('-') } else { &t }).replace('.', ",") }
 
 /// Profils tabulés : numéro, et profil de calcul au même endroit.
-fn tabules(e: &Etude) -> Vec<(u32, &Station)> {
-    e.tabulation.iter().filter_map(|t| e.stations.iter().min_by(|a, b| (a.s - t.s).abs().total_cmp(&(b.s - t.s).abs())).map(|q| (t.n, q))).collect()
+fn tabules(e: &Etude) -> Vec<(&Tabule, &Station)> {
+    e.tabulation.iter().filter_map(|t| e.stations.iter().min_by(|a, b| (a.s - t.s).abs().total_cmp(&(b.s - t.s).abs())).map(|q| (t, q))).collect()
 }
 
 /// Largeur de chaussée et dévers d'un côté (0 à gauche, 1 à droite) ; négatif : la chaussée descend depuis l'axe.
@@ -319,14 +320,19 @@ fn plateforme_type(e: &Etude) -> ([[f64; 2]; 3], [[f64; 2]; 3]) {
 const ANAMORPHOSE: f64 = 5.0;
 
 fn profil_en_long(e: &Etude) -> String {
-    let mut d = Dxf::nouveau([0.0; 2], &[("VRD_PL_TN", 32), ("VRD_PL_PROJET", 1), ("VRD_PL_PENTES", 9), ("VRD_PL_RAPPEL", 8), ("VRD_PL_CARTOUCHE", 7), ("VRD_PL_TEXTES", 7)]);
+    let mut d = Dxf::nouveau([0.0; 2], &[("VRD_PL_TN", 32), ("VRD_PL_DROITES", 3), ("VRD_PL_COURBES", 4), ("VRD_PL_PENTES", 9), ("VRD_PL_RAPPEL", 8), ("VRD_PL_CARTOUCHE", 7), ("VRD_PL_TEXTES", 7)]);
     let s = &e.stations;
     let bas = s.iter().map(|q| q.z.min(q.tn)).chain(e.long.iter().map(|q| q.z)).fold(f64::MAX, f64::min);
     let pc = ((bas - 2.0) / 5.0).floor() * 5.0;
     let y = |z: f64| (z - pc) * ANAMORPHOSE;
     let fin = e.axe.longueur();
     d.plane("VRD_PL_TN", &s.iter().map(|q| [q.s, y(q.tn)]).collect::<Vec<_>>());
-    d.plane("VRD_PL_PROJET", &s.iter().map(|q| [q.s, y(q.z)]).collect::<Vec<_>>());
+    // Ligne rouge : pentes en vert, cercles en cyan.
+    for (a, b, t) in troncons(e) {
+        let n = if matches!(t, Troncon::Pente(_)) { 1 } else { (b - a).ceil() as usize };
+        let l: Vec<_> = (0..=n).map(|i| { let s = a + (b - a) * i as f64 / n as f64; [s, y(altitude(&e.long, s).0)] }).collect();
+        d.plane(if n == 1 && matches!(t, Troncon::Pente(_)) { "VRD_PL_DROITES" } else { "VRD_PL_COURBES" }, &l);
+    }
     // Alignements droits prolongés jusqu'à leurs croisements : à reprendre par accrochage, puis à raccorder au rayon écrit.
     for w in e.long.windows(2) { d.plane("VRD_PL_PENTES", &[[w[0].s, y(w[0].z)], [w[1].s, y(w[1].z)]]); }
     for q in e.long.iter().filter(|q| q.r > 0.0) { d.texte("VRD_PL_PENTES", [q.s, y(q.z) + 3.0], 1.0, false, &format!("R = {}", nb(q.r, 0))); }
@@ -346,11 +352,17 @@ fn profil_en_long(e: &Etude) -> String {
         d.texte("VRD_PL_TEXTES", [-22.0, milieu], 1.0, false, nom);
         milieu
     };
-    let m = bande(&mut d, 4.0, "Numéros de profils");
-    for (n, q) in &t { d.texte("VRD_PL_TEXTES", [q.s, m], 1.0, false, &format!("P{n}")); }
+    let m = bande(&mut d, 5.0, "Numéros de profils");
+    // Les cotes de profils trop proches s'écartent, reliées à leur vraie place par un trait brisé.
+    let mut places: Vec<f64> = Vec::new();
+    for (_, q) in &t { places.push(places.last().map_or(q.s, |p| q.s.max(p + 1.5))); }
+    for ((t, q), x) in t.iter().zip(&places) {
+        d.texte("VRD_PL_TEXTES", [*x, m - 0.4], 1.0, true, &format!("P{}", t.n));
+        d.plane("VRD_PL_RAPPEL", &[[q.s, 0.0], [*x, -0.8]]);
+    }
     for (nom, cote) in &debout {
         let m = bande(&mut d, 8.0, nom);
-        for (_, q) in &t { d.texte("VRD_PL_TEXTES", [q.s, m], 1.0, true, &cote(q)); }
+        for ((_, q), x) in t.iter().zip(&places) { d.texte("VRD_PL_TEXTES", [*x, m], 1.0, true, &cote(q)); }
     }
     let m = bande(&mut d, 5.0, "Distances partielles");
     for w in t.windows(2) { d.dans("VRD_PL_TEXTES", [w[0].1.s, w[1].1.s], m, &[nb(w[1].1.s - w[0].1.s, 2)]); }
@@ -446,10 +458,10 @@ fn fiche(x: &Export, e: &Etude, types: &[ProfilType]) -> String {
     for t in types { let _ = writeln!(o, "{:<16}déblai {}, remblai -{}", t.nom, pente_talus(&t.talus[0]), pente_talus(&t.talus[1])); }
 
     let _ = writeln!(o, "\nAFFECTATION ET VARIATIONS\nDécapage : {} m. Dévers négatif : la chaussée descend depuis l'axe. Largeur : de l'axe au bord de chaussée.", nb(g.decapage, 2));
-    let _ = writeln!(o, "{:<8}{:>12}  {:<16}{:<16}{:>12}{:>12}{:>12}{:>12}", "Profil", "Abscisse", "Type gauche", "Type droit", "Dévers G %", "Dévers D %", "Largeur G", "Largeur D");
-    for (n, q) in tabules(e) {
+    let _ = writeln!(o, "{:<8}{:>12}  {:<16}{:<16}{:>12}{:>12}{:>12}{:>12}  {}", "Profil", "Abscisse", "Type gauche", "Type droit", "Dévers G %", "Dévers D %", "Largeur G", "Largeur D", "Nature");
+    for (t, q) in tabules(e) {
         let ((lg, dg), (ld, dd)) = (rive(q, 0), rive(q, 1));
-        let _ = writeln!(o, "{:<8}{:>12}  {:<16}{:<16}{:>12}{:>12}{:>12}{:>12}", format!("P{n}"), nb(q.s, 3), affecte(e, types, q, 0).nom, affecte(e, types, q, 1).nom, nb(100.0 * dg, 2), nb(100.0 * dd, 2), nb(lg, 3), nb(ld, 3));
+        let _ = writeln!(o, "{:<8}{:>12}  {:<16}{:<16}{:>12}{:>12}{:>12}{:>12}  {}", format!("P{}", t.n), nb(q.s, 3), affecte(e, types, q, 0).nom, affecte(e, types, q, 1).nom, nb(100.0 * dg, 2), nb(100.0 * dd, 2), nb(lg, 3), nb(ld, 3), t.nature);
     }
     let v = e.volumes;
     let _ = writeln!(o, "\nVOLUMES À RETROUVER\nDéblai {} m³, remblai {} m³, décapage {} m³.\nLe terrain vient de l'IGN : avec un levé topographique, ces volumes changeront.", nb(v.deblai, 0), nb(v.remblai, 0), nb(v.decapage, 0));

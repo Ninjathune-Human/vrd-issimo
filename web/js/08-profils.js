@@ -22,7 +22,7 @@ function graduer(g, w, h, z0, z1, Y, gauche) {
 }
 // Altitude de la ligne rouge.
 const enLong = (s) => { const S = plan.stations, j = Math.max(1, S.findIndex((q) => q.s >= s)), a = S[j - 1], b = S[j]; return a.z + (b.z - a.z) * (s - a.s) / (b.s - a.s); };
-const rangTabule = (t) => (t.s === 0 || t === plan.tabulation.at(-1) ? 0 : t.passage !== null ? 1 : 2);
+const rangTabule = (t) => (t.s === 0 || t === plan.tabulation.at(-1) ? 0 : t.passage !== null ? 1 : t.nature ? 2 : 3);
 const objetDe = (n) => (n.sommet !== null ? etat.sommets[n.sommet] : n.passage !== null ? etat.passages[n.passage] : null);
 function dessinerLong() {
   const f = preparer(cLong); echelle = null; if (!f || !complet()) return;
@@ -36,9 +36,11 @@ function dessinerLong() {
   entre(g, tn, pr, h);
   ligneDe(g, tn); g.strokeStyle = couleur("terrain"); g.lineWidth = 1.5; g.stroke(); 
   // Pentes prolongées jusqu'à leur croisement, puis la ligne rouge avec ses cercles.
-  g.strokeStyle = couleur("projet"); g.lineWidth = 1; g.setLineDash([4, 4]); for (const n of plan.noeuds) if (n.a > n.de) { ligneDe(g, [[X(n.de), Y(enLong(n.de))], [X(n.s), Y(n.zs)], [X(n.a), Y(enLong(n.a))]]); g.stroke(); } g.setLineDash([]);
-  ligneDe(g, pr); g.lineWidth = 2; g.stroke();
-  g.lineWidth = 1.5; for (const n of plan.noeuds) if (X(n.a) - X(n.de) > 4) for (const s of [n.de, n.a]) { const y = Y(enLong(s)); g.beginPath(); g.moveTo(X(s), y - 4); g.lineTo(X(s), y + 4); g.stroke(); }
+  g.strokeStyle = couleur("texte-2"); g.lineWidth = 1; g.setLineDash([4, 4]); for (const n of plan.noeuds) if (n.a > n.de) { ligneDe(g, [[X(n.de), Y(enLong(n.de))], [X(n.s), Y(n.zs)], [X(n.a), Y(enLong(n.a))]]); g.stroke(); } g.setLineDash([]);
+  // Pentes en vert, cercles en cyan, comme sur le plan.
+  const troncon = (a, b, teinte) => { ligneDe(g, [a, ...S.map((q) => q.s).filter((s) => s > a && s < b), b].map((s) => [X(s), Y(enLong(s))])); g.strokeStyle = couleur(teinte); g.lineWidth = 2.5; g.stroke(); };
+  let ici = 0; for (const n of plan.noeuds) if (n.a > n.de) { troncon(ici, n.de, "droite"); troncon(n.de, n.a, "arc"); ici = n.a; } troncon(ici, plan.longueur, "droite");
+  g.strokeStyle = couleur("texte"); g.lineWidth = 1.5; for (const n of plan.noeuds) if (X(n.a) - X(n.de) > 4) for (const s of [n.de, n.a]) { const y = Y(enLong(s)); g.beginPath(); g.moveTo(X(s), y - 4); g.lineTo(X(s), y + 4); g.stroke(); }
   // Profils tabulés : numéro et abscisse. Le dernier et les points de passage ont la priorité sur la place.
   g.textAlign = "center"; g.textBaseline = "alphabetic"; const pris = [];
   for (const t of [...plan.tabulation].sort((a, b) => rangTabule(a) - rangTabule(b))) {
@@ -75,7 +77,7 @@ function allerProfil(s) { curseur = s; majProfil(); suivreCurseur(); }
 $("#p-avant").addEventListener("click", () => { const s = profilMontre(), q = plan.tabulation.findLast((t) => t.s < s - 0.01); if (q) allerProfil(q.s); });
 $("#p-apres").addEventListener("click", () => { const s = profilMontre(), q = plan.tabulation.find((t) => t.s > s + 0.01); if (q) allerProfil(q.s); });
 // Tableau des profils : une ligne par profil tabulé.
-const COLONNES = [["Profil", (t) => nomProfil(t)], ["Abscisse", (t) => nb(t.s, 2)], ["Terrain", (t) => nb(t.tn, 2)], ["Projet", (t) => nb(t.z, 2)], ["Bord gauche", (t) => nb(stationA(t.s).q[2][2], 2)], ["Bord droit", (t) => nb(stationA(t.s).q[4][2], 2)], ["Écart", (t) => nb(t.z - t.tn, 2)], ["Pente", (t) => nb(100 * t.pente, 1) + " %"], ["Déblai m²", (t) => nb(t.deblai, 1)], ["Remblai m²", (t) => nb(t.remblai, 1)], ["Cumul déblai m³", (t) => nb(t.cumul_deblai)], ["Cumul remblai m³", (t) => nb(t.cumul_remblai)], ["Hauteur gauche", (t) => nb(t.hauteurs[0], 2)], ["Hauteur droite", (t) => nb(t.hauteurs[1], 2)]];
+const COLONNES = [["Profil", (t) => nomProfil(t)], ["Nature", (t) => t.nature], ["Abscisse", (t) => nb(t.s, 2)], ["Terrain", (t) => nb(t.tn, 2)], ["Projet", (t) => nb(t.z, 2)], ["Bord gauche", (t) => nb(stationA(t.s).q[2][2], 2)], ["Bord droit", (t) => nb(stationA(t.s).q[4][2], 2)], ["Écart", (t) => nb(t.z - t.tn, 2)], ["Pente", (t) => nb(100 * t.pente, 1) + " %"], ["Déblai m²", (t) => nb(t.deblai, 1)], ["Remblai m²", (t) => nb(t.remblai, 1)], ["Cumul déblai m³", (t) => nb(t.cumul_deblai)], ["Cumul remblai m³", (t) => nb(t.cumul_remblai)], ["Hauteur gauche", (t) => nb(t.hauteurs[0], 2)], ["Hauteur droite", (t) => nb(t.hauteurs[1], 2)]];
 function remplirTableau() {
   const tete = creer("tr", {}, ...COLONNES.map(([n]) => creer("th", { textContent: n }))), ligne = (t) => { const l = creer("tr", { tabIndex: 0, className: [t.passage !== null && "passage", curseur !== null && Math.abs(curseur - t.s) < 0.01 && "pris"].filter(Boolean).join(" ") }, ...COLONNES.map(([, f]) => creer("td", { textContent: f(t) }))); l.dataset.s = t.s; return l; };
   $("#tableau").replaceChildren(creer("table", {}, creer("thead", {}, tete), creer("tbody", {}, ...plan.tabulation.map(ligne))));
@@ -98,7 +100,7 @@ function dessinerTravers() {
 function majProfil() {
   const b = $("#profil"), vu = !!complet(); if (b.hidden === vu) { b.hidden = !vu; placer(); } majVues(); if (!vu) { quitter3D(); return; }
   if (curseur !== null && curseur > plan.longueur) curseur = null;
-  const v = plan.volumes, eq = Math.abs(v.solde) <= Math.max(0.5, 0.004 * (v.deblai + v.remblai));
+  const v = plan.volumes, eq = Math.abs(v.solde) <= Math.max(0.5, 0.01 * (v.deblai + v.remblai));
   $("#v-long").textContent = nb(plan.longueur) + " m"; $("#v-deblai").textContent = nb(v.deblai) + " m³"; $("#v-remblai").textContent = nb(v.remblai) + " m³";
   $("#l-solde").textContent = eq ? "Terres équilibrées" : v.solde > 0 ? "Excédent" : "Manque"; $("#v-solde").textContent = eq ? "" : nb(Math.abs(v.solde)) + " m³";
   const A = plan.alertes, n = $("#b-alertes"); n.hidden = !A.length; if (!A.length) ouvrirAlertes(false);

@@ -13,7 +13,7 @@
 - L'axe est un polygone : chaque sommet porte un rayon, une clothoïde et une altitude, chaque alignement une pente. Ce qui n'est pas saisi est calculé.
 - Aucun rayon sous le minimum du type de voie : un angle fermé ou deux points rapprochés deviennent un lacet, et tout point est accepté. Les courbes sont élargies côté intérieur.
 - La ligne rouge suit le terrain sous la pente maximale, puis se cale en hauteur jusqu'à l'équilibre des terres. Les pentes et altitudes imposées sont tenues.
-- Tabulation : profils numérotés tous les X m, aux points de passage et, au choix, aux tangences ; cotes des deux bords de chaussée sur chaque profil en plan ; tableau des cotes, pentes, surfaces et cumuls.
+- Peignes : un profil à chaque point caractéristique du plan et du profil en long, puis tous les X m entre eux ; cotes des deux bords de chaussée sur chaque profil en plan ; tableau des cotes, pentes, surfaces et cumuls.
 - Axe en plan et ligne rouge alternent toujours une droite et une courbe tangentes, comme Covadis l'attend.
 - Calcul en Lambert-93. Export pour Covadis et AutoCAD : LandXML (axe, courbe projet, surfaces), DXF du plan 3D, du profil en long et des profils types, fiche de reconstruction.
 - La vitesse de circulation donne la distance d'arrêt, donc les rayons des cercles qui raccordent les pentes : saillant pour voir un obstacle de 0,50 m, rentrant pour le confort. Les pentes se choisissent pour leur laisser la place.
@@ -40,7 +40,7 @@ Outil d'esquisse : les volumes dépendent du relief de l'IGN et ne remplacent ni
 - The axis is a polygon: each vertex carries a radius, a clothoid and an elevation, each side a gradient. Anything left blank is computed.
 - No radius below the minimum for the road type: a sharp angle or two close points become a hairpin loop, and any point is accepted. Curves are widened on the inside.
 - The vertical profile follows the terrain within the maximum gradient, then shifts in height until earthworks balance. Imposed gradients and elevations are kept.
-- Stationing: numbered sections every X m, at waypoints and, optionally, at tangent points; levels of both roadway edges on each section in plan; table of levels, gradients, areas and running totals.
+- Sections at every characteristic point of the alignment and of the long profile, then every X m in between; levels of both roadway edges on each section in plan; table of levels, gradients, areas and running totals.
 - Horizontal alignment and vertical profile always alternate one straight and one tangent curve, as Covadis expects.
 - Computed in Lambert-93. Export for Covadis and AutoCAD: LandXML (alignment, design profile, surfaces), DXF of the 3D plan, long section and typical sections, rebuild sheet.
 - The design speed sets the stopping distance, hence the radii of the circles joining the gradients: crests for sight of a 0.50 m obstacle, sags for comfort. Gradients are chosen so the circles fit.

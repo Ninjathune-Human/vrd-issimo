@@ -115,6 +115,19 @@ function majReglages() {
         const i = coteA(s), [x, y] = enPlan(s), a = etat.sommets[i]; etat.sommets.splice(i + 1, 0, { x, y, ...(a.p === undefined ? {} : { p: a.p }) });
         choix = { type: "sommet", i: i + 1 }; calculer(); valider();
       })));
+  } else if (choix && choix.type === "peignes") {
+    const T = etat.tabulation, bascule = (nom, cle, aide) => ligneBascule({ nom, valeur: T[cle], aide, change: (v) => { T[cle] = v; } });
+    $("#rg-titre").textContent = `Peignes, ${plan.tabulation.length} profils`;
+    corps.append(titre("Axe en plan"),
+      bascule("Débuts et fins des courbes", "plan", "Limites des droites, des arcs et des clothoïdes"), bascule("Milieux des arcs", "milieux"),
+      titre("Profil en long"),
+      bascule("Débuts et fins des cercles", "long", "Limites des pentes et des raccordements"), bascule("Points hauts et bas", "extremes"),
+      titre("Intervalles restants"),
+      ligneNombre({ nom: "Un profil tous les", unite: "m", valeur: T.pas, decimales: 1, min: 0, max: 500, aide: "Compté depuis chaque point caractéristique. 0 : aucun profil intermédiaire", change: (v) => { T.pas = v; } }),
+      ligneNombre({ nom: "Écart minimal", unite: "m", valeur: T.mini, decimales: 1, min: 0, max: 100, aide: "Pas de profil intermédiaire plus près que cela du point caractéristique suivant", change: (v) => { T.mini = v; } }),
+      titre("Numérotation"),
+      ligneNombre({ nom: "Premier numéro", unite: "", valeur: T.premier, decimales: 0, min: 0, max: 9999, change: (v) => { T.premier = Math.round(v); } }),
+      creer("div", { className: "actions" }, bouton("Ajouter un point de passage", () => ajouterPassage(curseur === null ? plan.longueur / 2 : curseur))));
   } else if (choix) {
     const neuf = choix.i === null, v = neuf ? choix.neuve : etat.sections[choix.i], [a, b] = bornesSection(), bout = (cle, s) => { if (neuf) { choix.neuve[cle] = s; } else etat.sections[choix.i][cle === "s0" ? "de" : "a"] = enPlan(s); };
     $("#rg-titre").textContent = "Talus de la section";
@@ -146,13 +159,8 @@ function majReglages() {
       ligneTalus("Talus de déblai", DEBLAIS, { p: R.talus_deblai, nom: R.nom_deblai }, (v) => { R.talus_deblai = v.p; R.nom_deblai = v.nom; }), ligneTalus("Talus de remblai", REMBLAIS, { p: R.talus_remblai, nom: R.nom_remblai }, (v) => { R.talus_remblai = v.p; R.nom_remblai = v.nom; }),
       ...(complet() ? etat.sections.map((s, i) => creer("button", { type: "button", className: "rang", title: `Déblai ${nomTalus(DEBLAIS, s.deblai)}, remblai ${nomTalus(REMBLAIS, s.remblai)}`, onclick: () => choisir({ type: "section", i }) }, resumerSection(s, i), chevron())) : []),
       simple("decapage", { nom: "Terre végétale", unite: "m", min: 0, max: 1, aide: "Épaisseur décapée, hors déblai" }), simple("reemploi", { nom: "Déblais réutilisés", unite: "%", facteur: 100, decimales: 0, min: 0, max: 150 }));
-    const T = etat.tabulation;
     if (complet()) corps.append(creer("div", { className: "actions" }, bouton("Ajouter une section", () => proposerSection(0, plan.longueur, true, true))));
-    corps.append(titre("Tabulation"),
-      ligneNombre({ nom: "Un profil tous les", unite: "m", valeur: T.pas, decimales: 1, min: 1, max: 500, change: (v) => { T.pas = v; } }),
-      ligneBascule({ nom: "Aux tangences", valeur: T.tangences, aide: "Un profil au début et à la fin de chaque courbe", change: (v) => { T.tangences = v; } }),
-      ligneNombre({ nom: "Premier numéro", unite: "", valeur: T.premier, decimales: 0, min: 0, max: 9999, change: (v) => { T.premier = Math.round(v); } }));
-    if (complet()) corps.append(creer("div", { className: "actions" }, bouton("Ajouter un point de passage", () => ajouterPassage(curseur === null ? plan.longueur / 2 : curseur))));
+    corps.append(titre("Profils en travers"), creer("button", { type: "button", className: "rang", onclick: () => choisir({ type: "peignes" }) }, complet() ? `Peignes, ${plan.tabulation.length} profils` : "Peignes", chevron()));
     if (complet() && repere.lambert) corps.append(titre("Export en Lambert-93"),
       creer("div", { className: "actions" }, Object.assign(bouton("Exporter pour Covadis", exporter), { title: "LandXML, plan 3D, profil en long, profils types et fiche de reconstruction" })));
     if (etat.sommets.length) corps.append(creer("div", { className: "actions" }, bouton("Effacer l'axe", () => { viderAxe(); tracer(false); valider(); })));

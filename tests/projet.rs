@@ -285,11 +285,11 @@ fn droite() -> Demande { demande(vec![sommet(0.0, 0.0), sommet(205.0, 0.0)]) }
 fn tabulation_numerotee() {
     let mut d = droite();
     d.passages = vec![Passage { x: 47.3, y: 2.0, ..Default::default() }, Passage { x: 100.2, y: 0.0, ..Default::default() }];
-    d.tabulation = Tabulation { pas: 50.0, tangences: false, premier: 1 };
+    d.tabulation = Tabulation { pas: 50.0, mini: 5.0, plan: false, milieux: false, long: false, extremes: false, premier: 1 };
     let p = plan(&d, &relief(versant));
     let l: Vec<_> = p.tabulation.iter().map(|t| (t.n, (t.s * 10.0).round() / 10.0, t.passage)).collect();
-    // 100 m se confond avec le point de passage à 100,2 m.
-    assert_eq!(l, vec![(1, 0.0, None), (2, 47.3, Some(0)), (3, 50.0, None), (4, 100.2, Some(1)), (5, 150.0, None), (6, 200.0, None), (7, 205.0, None)]);
+    // Les intermédiaires repartent de chaque point de passage, sans finir à moins de 5 m du suivant.
+    assert_eq!(l, vec![(1, 0.0, None), (2, 47.3, Some(0)), (3, 97.3, None), (4, 100.2, Some(1)), (5, 150.2, None), (6, 205.0, None)].into_iter().filter(|q| q.0 != 3).enumerate().map(|(i, q)| (i as u32 + 1, q.1, q.2)).collect::<Vec<_>>());
     // Un vrai profil de calcul à chacun, et des cumuls qui finissent aux volumes du projet.
     assert!(p.tabulation.iter().all(|t| p.stations.iter().any(|s| (s.s - t.s).abs() < 1e-6 && s.z == t.z)));
     let f = p.tabulation.last().unwrap();
@@ -455,4 +455,30 @@ fn export_pour_covadis() {
     let lignes: Vec<_> = fiche.lines().filter(|l| l.starts_with('P') && l.contains("VRD_COURANT")).collect();
     assert_eq!(lignes.len(), p.tabulation.len());
     assert_eq!(lignes.iter().filter(|l| l.contains("VRD_SECTION_1")).count(), p.tabulation.iter().filter(|t| t.s > 39.9 && t.s < 100.1).count());
+}
+
+#[test]
+fn peignes_aux_points_caracteristiques() {
+    let mut d = demande(vec![sommet(0.0, 0.0), sommet(150.0, 0.0), sommet(260.0, 90.0)]);
+    (d.reglages.voie, d.reglages.vitesse) = (TypeVoie::R2, 70.0);
+    d.tabulation.milieux = true;
+    let (p, e) = etudier(&d, &relief(versant)).unwrap();
+    let e = e.unwrap();
+    let pose = |s: f64, nature: &str| assert!(p.tabulation.iter().any(|t| (t.s - s).abs() < 0.1 && t.nature.to_lowercase().contains(&nature.to_lowercase())), "{nature} à {s} : {:?}", p.tabulation.iter().map(|t| (t.s, &t.nature)).collect::<Vec<_>>());
+    let q = e.axe.elements();
+    assert_eq!(q.len(), 5);
+    for (i, n) in ["Début de clothoïde", "Début d'arc", "Fin d'arc", "Fin de clothoïde"].iter().enumerate() { pose(q[i + 1].s, n); }
+    pose(q[2].s + q[2].l / 2.0, "Milieu d'arc");
+    for i in 1..e.long.len() - 1 { let c = cercle(&e.long, i).unwrap(); pose(c.de, "Début de raccordement"); pose(c.a, "Fin de raccordement"); }
+    // Entre deux points caractéristiques, des profils tous les 20 m, le dernier à 5 m au moins du suivant.
+    for w in p.tabulation.windows(2) {
+        let l = w[1].s - w[0].s;
+        assert!(l < 25.0 && (!w[1].nature.is_empty() || (l - 20.0).abs() < 1e-9) && (w[0].nature.is_empty() || w[1].nature.is_empty()) || !w[0].nature.is_empty() && !w[1].nature.is_empty(), "{w:?}");
+    }
+    // Droites et courbes de l'axe, bout à bout.
+    assert_eq!(p.troncons.iter().map(|t| t.courbe).collect::<Vec<_>>(), [false, true, true, true, false]);
+    assert!(p.troncons.windows(2).all(|w| w[0].a == w[1].de) && p.troncons[4].a == p.axe.len() - 1);
+    // Les peignes s'ajoutent après l'équilibre des terres, sans le rompre.
+    let v = plan(&d, &relief(|x, y| 100.0 + 0.02 * x + 0.01 * y + 2.0 * (x / 30.0).sin())).volumes;
+    assert!(v.solde.abs() < 0.01 * (v.deblai + v.remblai) + 1.0, "{v:?}");
 }

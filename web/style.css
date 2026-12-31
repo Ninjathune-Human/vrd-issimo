@@ -3,7 +3,7 @@
   --accent: #0A6FE8; --sur-accent: #FFF; --texte: #111614; --texte-2: rgba(17, 22, 20, .66);
   --filet: rgba(17, 22, 20, .12); --verre: rgba(250, 252, 251, .92); --plein: #FFF; --creux: rgba(17, 22, 20, .06);
   --ombre: 0 12px 36px rgba(16, 28, 22, .18); --alerte: #B45309;
-  --deblai: #E08A2E; --remblai: #2E9C7B; --terrain: #8A4F1D; --projet: #D3372C;
+  --deblai: #E08A2E; --remblai: #2E9C7B; --terrain: #8A4F1D; --projet: #D3372C; --droite: #16A34A; --arc: #00AEDB;
   --h: 36px; --c: 28px; --pas: 36px; --bord: 12px;
   color-scheme: light;
 }
@@ -11,7 +11,7 @@
   :root {
     --accent: #3D95FF; --sur-accent: #06182E; --texte: #EEF3F0; --texte-2: rgba(238, 243, 240, .68);
     --filet: rgba(238, 243, 240, .16); --verre: rgba(26, 31, 29, .92); --plein: #333A37; --creux: rgba(0, 0, 0, .28);
-    --ombre: 0 12px 36px rgba(0, 0, 0, .45); --alerte: #FFB057; --terrain: #D79A66; --projet: #FF6A5E;
+    --ombre: 0 12px 36px rgba(0, 0, 0, .45); --alerte: #FFB057; --terrain: #D79A66; --projet: #FF6A5E; --droite: #3DDC84; --arc: #35D3FF;
     color-scheme: dark;
   }
 }
@@ -136,6 +136,7 @@ i.deblai { background: var(--deblai); } i.remblai { background: var(--remblai); 
 #tableau th { position: sticky; top: 0; padding: 4px 12px 6px; background: var(--plein); color: var(--texte-2); font-weight: 600; text-align: right; white-space: nowrap; }
 #tableau td { height: var(--c); padding: 0 12px; text-align: right; white-space: nowrap; }
 #tableau :is(th, td):first-child { position: sticky; left: 0; padding-left: 16px; text-align: left; font-weight: 600; background: var(--plein); }
+#tableau :is(th, td):nth-child(2) { text-align: left; }
 #tableau tbody tr { cursor: pointer; }
 #tableau .passage td:first-child { color: var(--accent); }
 #tableau .pris td { background: color-mix(in srgb, var(--accent) 14%, var(--plein)); }

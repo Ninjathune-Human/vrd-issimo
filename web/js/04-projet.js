@@ -8,7 +8,7 @@ const VOIES = {
 // Relief difficile, routes neuves : chaussée et bande dérasée selon les fonctions (ARP 2022, tableau 14).
 const FONCTIONS = [["elevees", "Élevées", 6.5, 1.75], ["moyennes", "Intermédiaires", 6, 1.5], ["moderees", "Modérées", 5.5, 1.5], ["faibles", "Faible trafic", 5.5, 1]];
 const REGLAGES = { voie: "montagne", chaussee: 5.5, accotement: 1, vitesse: 40, neige: false, lacets: "partage", devers: 0.025, talus_deblai: 1, talus_remblai: 2 / 3, structure: 0.4, decapage: 0.2, reemploi: 1, extremites: true };
-const TABULATION = { pas: 20, tangences: false, premier: 1 };
+const TABULATION = { plan: true, milieux: false, long: true, extremes: true, pas: 20, mini: 5, premier: 1 };
 // Points de passage et bouts des sections de talus sont des points du plan : ils restent en place quand l'axe bouge.
 const etat = { sommets: [], passages: [], sections: [], tabulation: { ...TABULATION }, reglages: { ...REGLAGES } };
 let plan = null, survol = null, trace = false, choix = null, curseur = null; // choix : { type: "sommet" | "passage" | "section", i } ou { type: "pente", s0, s1, s }

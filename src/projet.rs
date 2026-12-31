@@ -1,6 +1,6 @@
 //! Projet complet : axe, ligne rouge équilibrée, profils en travers, volumes, courbes de niveau modifiées.
 
-use crate::axe::{tangente, Axe, Point, Sommet};
+use crate::axe::{Element, tangente, Axe, Point, Sommet};
 use crate::long::{altitude, cercle, SommetLong};
 use crate::relief::{Relief, P2};
 use crate::travers::{entree_en_terre, surfaces, Cote, Surfaces, P};
@@ -127,18 +127,25 @@ pub struct Talus { pub p: f64, pub nom: Option<String> }
 #[derive(Deserialize, Clone, Debug)]
 pub struct SectionTalus { pub de: P2, pub a: P2, pub gauche: bool, pub droite: bool, pub deblai: Talus, pub remblai: Talus }
 
+/// Réglage des peignes : points caractéristiques du plan, puis du profil en long, puis profils intermédiaires.
 #[derive(Deserialize, Clone, Copy, Debug)]
+#[serde(default)]
 pub struct Tabulation {
-    /// Un profil tous les `pas` mètres ; 0 : aucun.
+    /// Débuts et fins des droites, des arcs et des clothoïdes ; milieux des arcs.
+    pub plan: bool,
+    pub milieux: bool,
+    /// Débuts et fins des cercles du profil en long ; ses points hauts et bas.
+    pub long: bool,
+    pub extremes: bool,
+    /// Un profil tous les `pas` mètres dans chaque intervalle restant, 0 : aucun, et à `mini` mètres au moins du point qui le ferme.
     pub pas: f64,
-    /// Un profil à chaque limite de droite, d'arc et de clothoïde.
-    pub tangences: bool,
+    pub mini: f64,
     /// Numéro du premier profil.
     pub premier: u32,
 }
 
 impl Default for Tabulation {
-    fn default() -> Self { Tabulation { pas: 20.0, tangences: false, premier: 1 } }
+    fn default() -> Self { Tabulation { plan: true, milieux: false, long: true, extremes: true, pas: 20.0, mini: 5.0, premier: 1 } }
 }
 
 /// Valeurs de projet d'un type de voie.
@@ -281,6 +288,8 @@ pub struct Tabule {
     pub s: f64,
     /// Rang du point de passage, s'il y en a un.
     pub passage: Option<usize>,
+    /// Points caractéristiques à cet endroit ; vide pour un profil intermédiaire.
+    pub nature: String,
     pub tn: f64,
     pub z: f64,
     pub pente: f64,
@@ -322,6 +331,10 @@ pub struct Station {
     pub section: [Option<usize>; 2],
 }
 
+/// Élément de l'axe en plan, du point `de` au point `a` ; une clothoïde est une courbe.
+#[derive(Serialize, Clone, Copy, Debug)]
+pub struct Troncon { pub courbe: bool, pub de: usize, pub a: usize }
+
 #[derive(Serialize, Default, Debug)]
 pub struct Plan {
     pub longueur: f64,
@@ -335,6 +348,8 @@ pub struct Plan {
     /// Pente limite à l'axe du premier lacet.
     pub pente_lacet: Option<f64>,
     pub axe: Vec<P2>,
+    /// Droites et courbes de l'axe : rangs de leurs points dans `axe`.
+    pub troncons: Vec<Troncon>,
     pub raccords: Vec<Raccord>,
     /// Faux si l'axe sort du relief chargé : le plan seul est rendu.
     pub relief: bool,
@@ -622,17 +637,51 @@ fn abscisses(axe: &Axe, demandees: &[f64]) -> Vec<f64> {
     out
 }
 
-/// Profils tabulés : bouts, points de passage, tangences au choix, puis le pas régulier. À moins de 0,50 m, le premier servi reste.
-fn tabuler(axe: &Axe, passages: &[f64], t: &Tabulation) -> Vec<(f64, Option<usize>)> {
+/// Endroit d'un peigne : abscisse, point de passage, points caractéristiques.
+#[derive(Clone, Debug)]
+struct Peigne { s: f64, passage: Option<usize>, nature: String }
+
+/// Points à moins de cette distance : un seul peigne (m).
+const CONFONDUS: f64 = 0.1;
+
+/// Peignes de l'axe : bouts, points de passage, points caractéristiques du plan puis du profil en long, et intermédiaires.
+fn tabuler(axe: &Axe, passages: &[f64], long: &[SommetLong], t: &Tabulation) -> Vec<Peigne> {
     let l = axe.longueur();
-    let mut out: Vec<(f64, Option<usize>)> = vec![(0.0, None), (l, None)];
-    let mut poser = |s: f64, i: Option<usize>| if s >= 0.0 && s <= l {
-        match out.iter_mut().find(|q| (q.0 - s).abs() < 0.5) { None => out.push((s, i)), Some(q) if q.1.is_none() && i.is_some() => q.1 = i, _ => {} }
+    let mut out: Vec<Peigne> = Vec::new();
+    let mut poser = |s: f64, passage: Option<usize>, nature: &str| {
+        if !(0.0..=l).contains(&s) { return; }
+        match out.iter_mut().find(|q| (q.s - s).abs() < CONFONDUS) {
+            None => out.push(Peigne { s, passage, nature: nature.into() }),
+            Some(q) => {
+                q.passage = q.passage.or(passage);
+                if !q.nature.to_lowercase().contains(&nature.to_lowercase()) { q.nature = format!("{}, {}", q.nature, nature.to_lowercase()); }
+            }
+        }
     };
-    for (i, s) in passages.iter().enumerate() { poser(*s, Some(i)); }
-    if t.tangences { for e in axe.elements() { poser(e.s, None); } }
-    if t.pas >= 1.0 { for i in 1..=(l / t.pas) as usize { poser(i as f64 * t.pas, None); } }
-    out.sort_by(|a, b| a.0.total_cmp(&b.0));
+    poser(0.0, None, "Origine");
+    poser(l, None, "Fin");
+    for (i, s) in passages.iter().enumerate() { poser(*s, Some(i), "Point de passage"); }
+    if t.plan {
+        let clothoide = |e: &Element| e.k0 != e.k1;
+        for w in axe.elements().windows(2) {
+            let nature = if clothoide(&w[1]) { if w[0].k0 == 0.0 { "Début de clothoïde" } else { "Fin d'arc" } } else if w[1].k0 != 0.0 { "Début d'arc" } else if clothoide(&w[0]) { "Fin de clothoïde" } else { "Fin d'arc" };
+            poser(w[1].s, None, nature);
+        }
+    }
+    if t.milieux { for e in axe.elements().iter().filter(|e| e.k0 == e.k1 && e.k0 != 0.0) { poser(e.s + e.l / 2.0, None, "Milieu d'arc"); } }
+    for c in (0..long.len()).filter_map(|i| cercle(long, i)) {
+        if t.long { poser(c.de, None, "Début de raccordement"); poser(c.a, None, "Fin de raccordement"); }
+        if let Some((s, haut)) = c.extremum().filter(|_| t.extremes) { poser(s, None, if haut { "Point haut" } else { "Point bas" }); }
+    }
+    out.sort_by(|a, b| a.s.total_cmp(&b.s));
+    if t.pas >= 1.0 {
+        let entre: Vec<Peigne> = out.windows(2).flat_map(|w| {
+            let (a, b) = (w[0].s, w[1].s);
+            (1..).map(move |k| a + k as f64 * t.pas).take_while(move |s| b - s >= t.mini.max(CONFONDUS)).map(|s| Peigne { s, passage: None, nature: String::new() })
+        }).collect();
+        out.extend(entre);
+        out.sort_by(|a, b| a.s.total_cmp(&b.s));
+    }
     out
 }
 
@@ -980,15 +1029,16 @@ pub fn etudier(d: &Demande, relief: &Relief) -> Option<(Plan, Option<Etude>)> {
     let (axe, raccords) = batir_axe(&d.sommets, g)?;
     let pente_lacet = raccords.iter().find(|r| r.lacet).map(|r| pente_lacet(r, g, &norme));
     let mut plan = Plan { longueur: axe.longueur(), pente_lacet, r_min: norme.r_min, pente_max: norme.pente, arret: norme.arret, saillant: norme.saillant, rentrant: norme.rentrant, raccords, ..Default::default() };
-    plan.axe = abscisses(&axe, &[]).into_iter().map(|s| { let q = axe.en(s); [au_dixieme(q.x), au_dixieme(q.y)] }).collect();
+    let points = abscisses(&axe, &[]);
+    plan.axe = points.iter().map(|s| { let q = axe.en(*s); [au_dixieme(q.x), au_dixieme(q.y)] }).collect();
+    let rang = |s: f64| points.partition_point(|p| *p < s - 0.06).min(points.len() - 1);
+    plan.troncons = axe.elements().iter().map(|e| Troncon { courbe: e.k0 != 0.0 || e.k1 != 0.0, de: rang(e.s), a: rang(e.s + e.l) }).collect();
     let virages = virages(&axe, &plan.raccords, g);
     let au_droit = |q: P2| axe.projeter(Point { x: q[0], y: q[1] }).0;
     plan.passages = d.passages.iter().map(|q| au_droit([q.x, q.y])).collect();
     plan.sections = d.sections.iter().map(|q| { let (a, b) = (au_droit(q.de), au_droit(q.a)); [a.min(b), a.max(b)] }).collect();
-    let tabulation = tabuler(&axe, &plan.passages, &d.tabulation);
-    // Au bout d'une section de talus, un profil de part et d'autre : le changement est franc.
-    let demandees: Vec<f64> = tabulation.iter().map(|q| q.0).chain(plan.sections.iter().flat_map(|q| [q[0] - 0.05, q[0], q[1], q[1] + 0.05])).collect();
-    let Some(profils) = lire_profils(&axe, &virages, relief, d, &plan.sections, &demandees) else { return Some((plan, None)) };
+    // La ligne rouge se cale sur des profils réguliers ; les peignes suivent, puisque certains sont à ses points caractéristiques.
+    let Some(profils) = lire_profils(&axe, &virages, relief, d, &plan.sections, &plan.passages) else { return Some((plan, None)) };
     plan.relief = true;
 
     let tenus = tenus(&plan.raccords, &plan.passages, d, &norme, [profils[0].z_tn, profils[profils.len() - 1].z_tn]);
@@ -1010,11 +1060,16 @@ pub fn etudier(d: &Demande, relief: &Relief) -> Option<(Plan, Option<Etude>)> {
         let v = volumes(&profils, &cotes, g);
         ((pl, h, fleche), cotes, v)
     };
-    let ((pl, ..), cotes, v) = loop {
+    let ((pl, ..), ..) = loop {
         let q = equilibrer(|h| essai(&o, h));
         if !simplifier(&mut o, &tenus, &profils, q.0.1, &norme, q.0.2.clone()) { break q; }
     };
-    plan.volumes = v;
+    let tabulation = tabuler(&axe, &plan.passages, &sommets_utiles(pl.clone()), &d.tabulation);
+    // Au bout d'une section de talus, un profil de part et d'autre : le changement est franc.
+    let demandees: Vec<f64> = tabulation.iter().map(|q| q.s).chain(plan.sections.iter().flat_map(|q| [q[0] - 0.05, q[0], q[1], q[1] + 0.05])).collect();
+    let Some(profils) = lire_profils(&axe, &virages, relief, d, &plan.sections, &demandees) else { return Some((plan, None)) };
+    let cotes: Vec<(f64, f64)> = profils.iter().map(|q| altitude(&pl, q.s)).collect();
+    plan.volumes = volumes(&profils, &cotes, g);
 
     let pente = |i: usize| (pl[i + 1].z - pl[i].z) / (pl[i + 1].s - pl[i].s);
     plan.pentes = (0..pl.len() - 1).map(|i| Pente {
@@ -1045,9 +1100,9 @@ pub fn etudier(d: &Demande, relief: &Relief) -> Option<(Plan, Option<Etude>)> {
         }
         avant = Some((q.s, f));
         let hauteurs = [(c.projet[0].z - c.projet[1].z).abs(), (c.projet[6].z - c.projet[5].z).abs()];
-        while let Some((i, (s, passage))) = suite.next_if(|(_, (s, _))| *s < q.s + 0.02) {
+        while let Some((i, p)) = suite.next_if(|(_, p)| p.s < q.s + 0.02) {
             plan.tabulation.push(Tabule {
-                n: d.tabulation.premier + i as u32, s: *s, passage: *passage, tn: q.z_tn, z: z.0, pente: z.1,
+                n: d.tabulation.premier + i as u32, s: p.s, passage: p.passage, nature: p.nature.clone(), tn: q.z_tn, z: z.0, pente: z.1,
                 deblai: f.deblai, remblai: f.remblai, cumul_deblai: cumul.0, cumul_remblai: cumul.1, hauteurs,
             });
         }
