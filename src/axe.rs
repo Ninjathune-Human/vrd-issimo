@@ -94,6 +94,12 @@ impl Axe {
 
     fn poser(&mut self, bout: &mut Repere, l: f64, k0: f64, k1: f64) {
         if l < 1e-9 { return; }
+        // Deux droites alignées, ou deux morceaux du même arc, ne font qu'un élément.
+        if let Some(e) = self.elements.last_mut().filter(|e| e.k0 == e.k1 && k0 == k1 && (e.k0 - k0).abs() < 1e-9) {
+            e.l += l;
+            *bout = e.en(e.l);
+            return;
+        }
         let el = Element { s: self.longueur(), l, k0, k1, depart: *bout };
         *bout = el.en(l);
         self.elements.push(el);

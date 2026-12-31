@@ -1,3 +1,4 @@
+use vrd_issimo::long::cercle;
 use vrd_issimo::projet::{etudier, Demande, Lacets, Passage, Plan, Reglages, SectionTalus, SommetProjet, Tabulation, Talus, TypeVoie};
 use vrd_issimo::relief::{courbes, Relief};
 
@@ -383,4 +384,44 @@ fn pentes_tenues_malgre_une_section_bloquee() {
         assert!(p.pentes.iter().all(|q| q.p.abs() < 0.1005), "{p0} {:?}", p.pentes);
         assert!(p.noeuds.iter().all(|q| q.r < 1e-9 || q.r > 0.99 * q.min), "{p0} {:?}", p.noeuds);
     }
+}
+
+/// Règle de Covadis : deux droites ou deux courbes ne se suivent jamais, en plan comme en long, et tout est tangent.
+#[test]
+fn droites_et_courbes_alternees() {
+    let mut graine = 7u64;
+    let mut hasard = move || { graine = graine.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407); (graine >> 33) as f64 / (1u64 << 31) as f64 };
+    let r = relief(versant);
+    let (mut lus, mut courts) = (0, 0);
+    for essai in 0..200 {
+        let n = 3 + (hasard() * 5.0) as usize;
+        let mut d = demande((0..n).map(|_| sommet(20.0 + 340.0 * hasard(), -110.0 + 220.0 * hasard())).collect());
+        (d.reglages.voie, d.reglages.vitesse) = if essai % 4 == 0 { (TypeVoie::R2, 70.0) } else { (TypeVoie::Montagne, 30.0 + 10.0 * (essai % 3) as f64) };
+        if essai % 5 == 0 { d.sommets[1].z = Some(120.0); }
+        if essai % 7 == 0 { d.sommets[0].p = Some(0.03); }
+        let (p, Some(e)) = etudier(&d, &r).expect("axe") else { continue };
+        lus += 1;
+        // Plan : droite, courbe (clothoïde, arc, clothoïde), droite...
+        let q = e.axe.elements();
+        assert!(q[0].k0 == 0.0 && q[0].k1 == 0.0 && q[q.len() - 1].k1 == 0.0, "{essai}");
+        for w in q.windows(2) {
+            let droite = |i: usize| w[i].k0 == 0.0 && w[i].k1 == 0.0;
+            let arc = |i: usize| w[i].k0 == w[i].k1 && w[i].k0 != 0.0;
+            assert!(!(droite(0) && droite(1)) && !(arc(0) && arc(1)), "{essai} {w:?}");
+            assert!((w[0].k1 - w[1].k0).abs() < 1e-9 || droite(0) || droite(1), "{essai} {w:?}");
+            let (a, b) = (e.axe.en(w[1].s - 1e-6), e.axe.en(w[1].s + 1e-6));
+            assert!((a.x - b.x).hypot(a.y - b.y) < 1e-4 && ((a.a - b.a).sin()).abs() < 1e-5, "{essai} {a:?} {b:?}");
+        }
+        assert!(q.iter().filter(|x| x.k0 == 0.0 && x.k1 == 0.0).all(|x| x.l > 1.0), "{essai} {:?}", q.iter().map(|x| (x.k0, x.l)).collect::<Vec<_>>());
+        // Long : pente, cercle, pente...
+        let l = &e.long;
+        for i in 1..l.len() - 1 {
+            let c = cercle(l, i).expect("un cercle à chaque rupture");
+            let avant = if i > 1 { cercle(l, i - 1).unwrap().a } else { 0.0 };
+            assert!(c.de - avant > 0.0 && c.a > c.de, "{essai} {i} {l:?}");
+            if c.de - avant < 1.0 { courts += 1; }
+        }
+        assert!(p.pentes.windows(2).all(|w| (w[0].p - w[1].p).abs() > 4e-3 || w[0].impose || w[1].impose || p.reperes.iter().any(|q| (q.s - w[0].s1).abs() < 1e-6)), "{essai} {:?}", p.pentes);
+    }
+    assert!(lus > 120 && courts < 8, "{lus} projets lus, {courts} pentes de moins de 1 m");
 }

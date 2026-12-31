@@ -53,7 +53,7 @@ function dessinerLong() {
     if (p.impose) cadenas(g, X(m) + l / 2 - 5, 4, g.fillStyle);
     g.beginPath(); g.moveTo(X(p.s1), 6); g.lineTo(X(p.s1), 20); g.strokeStyle = couleur("filet"); g.lineWidth = 1; g.stroke();
   }
-  for (const n of plan.noeuds) {
+  for (const n of plan.reperes) {
     const o = objetDe(n); if (!o) continue; const fixe = o.z !== undefined, pris = choix && (n.sommet !== null ? choix.type === "sommet" && choix.i === n.sommet : choix.type === "passage" && choix.i === n.passage);
     if (n.sommet === null) losange(g, [X(n.s), Y(n.z)], 7); else { g.beginPath(); g.arc(X(n.s), Y(n.z), 6, 0, 2 * Math.PI); } g.fillStyle = fixe || pris ? couleur("accent") : "#FFF"; g.fill(); g.strokeStyle = fixe || pris ? "#FFF" : "#171C1A"; g.lineWidth = 2; g.stroke();
   }
@@ -130,7 +130,7 @@ let geste2 = null;
 // Le curseur s'arrête sur les profils tabulés qu'il frôle.
 const aimanterProfil = (x) => { const s = echelle.S(x), t = plan.tabulation.reduce((m, q) => (Math.abs(q.s - s) < Math.abs(m.s - s) ? q : m)); return Math.abs(echelle.X(t.s) - x) < 7 ? t.s : s; };
 const ici = (e) => { const r = cLong.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
-const noeudA = (p, k) => plan.noeuds.find((n) => objetDe(n) && dist([echelle.X(n.s), echelle.Y(n.z)], p) < k);
+const noeudA = (p, k) => plan.reperes.find((n) => objetDe(n) && dist([echelle.X(n.s), echelle.Y(n.z)], p) < k);
 cLong.addEventListener("pointerdown", (e) => { if (!echelle || trace) return; const p = ici(e), n = noeudA(p, e.pointerType === "mouse" ? 11 : 22); cLong.setPointerCapture(e.pointerId); geste2 = { p0: p, n: n || null, z: echelle.z, bouge: false }; if (!n) { curseur = aimanterProfil(p[0]); majProfil(); suivreCurseur(); } });
 cLong.addEventListener("pointermove", (e) => {
   if (!echelle) return; const p = ici(e);

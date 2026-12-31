@@ -73,7 +73,7 @@ function tenir(s) {
 }
 // La même pente de `s0` à `s1`, y compris au départ des points tenus entre les deux.
 function imposer(s0, s1, v) {
-  for (const n of plan.noeuds) if (n.s > s0 + 1 && n.s < s1 - 1 && (n.sommet !== null || n.passage !== null)) porteur(plan.pentes.find((q) => Math.abs(q.s0 - n.s) < 1e-6)).p = v;
+  for (const n of plan.reperes) if (n.s > s0 + 1 && n.s < s1 - 1) (n.passage !== null ? etat.passages[n.passage] : etat.sommets[n.dernier]).p = v;
   tenir(s1); tenir(s0).p = v;
 }
 function bloquer(s0, s1) { for (const q of pentesDe(s0, s1)) if (!q.impose) imposer(q.s0, q.s1, q.p); }

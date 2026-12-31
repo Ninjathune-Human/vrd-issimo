@@ -182,7 +182,7 @@ function etiquetterPente(p) {
   const t = nb(Math.abs(100 * p.p), 1) + " %"; ctx.font = police(12); const l = ctx.measureText(t).width + (p.impose ? 50 : 34);
   // Au plus près du milieu, là où elle ne couvre ni cote ni poignée.
   const lieu = (f) => { const s = p.s0 + f * (p.s1 - p.s0), q = surAxe(s); return { ...q, s, e: ecranLocal(q.p) }; }, libre = ({ e }) => occupes.every((o) => Math.abs(o[0] - e[0]) > l / 2 + 8 || Math.abs(o[1] - e[1]) > 20);
-  const L = [0.5, 0.44, 0.56, 0.38, 0.62, 0.32, 0.68, 0.26, 0.74, 0.2, 0.8].map(lieu), c = L.find(libre) || L[0], [x, y] = c.e, pris = choix && choix.type === "pente" && c.s >= choix.s0 && c.s <= choix.s1, plein = p.impose || pris;
+  const L = [0.5, 0.44, 0.56, 0.38, 0.62, 0.32, 0.68, 0.26, 0.74, 0.2, 0.8].map(lieu), c = L.find(libre) || (p.impose || p.forte || (choix && choix.type === "pente" && L[0].s >= choix.s0 && L[0].s <= choix.s1) ? L[0] : null); if (!c) return; const [x, y] = c.e, pris = choix && choix.type === "pente" && c.s >= choix.s0 && c.s <= choix.s1, plein = p.impose || pris;
   ctx.beginPath(); ctx.roundRect(x - l / 2, y - 12, l, 24, 7); ctx.fillStyle = p.forte ? TEINTES.alerte : plein ? TEINTES.accent : "#FFF"; ctx.fill(); ctx.strokeStyle = "rgba(17, 22, 20, .35)"; ctx.lineWidth = 1; ctx.stroke();
   const encre = p.forte || plein ? "#FFF" : "#171C1A"; ctx.save(); ctx.translate(x - l / 2 + 15, y); ctx.rotate(-c.d + (p.p > 0 ? Math.PI : 0));
   ctx.beginPath(); ctx.moveTo(-6, 0); ctx.lineTo(6, 0); ctx.moveTo(2, -4); ctx.lineTo(6, 0); ctx.lineTo(2, 4); ctx.strokeStyle = encre; ctx.lineWidth = 1.6; ctx.stroke(); ctx.restore();

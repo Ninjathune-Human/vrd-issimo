@@ -69,26 +69,27 @@ function majReglages() {
   const corps = $("#rg-corps"), R = etat.reglages, titre = (t) => creer("h3", { textContent: t }), simple = (cle, o) => ligneNombre({ ...o, valeur: R[cle], change: (v) => { R[cle] = v; } });
   corps.textContent = "";
   if (choix && choix.type === "sommet") {
-    const s = etat.sommets[choix.i], r = plan && plan.raccords[choix.i], n = plan && plan.noeuds.find((q) => q.sommet === (r ? r.meneur : choix.i)), bout = choix.i === 0 || choix.i === etat.sommets.length - 1;
+    const s = etat.sommets[choix.i], r = plan && plan.raccords[choix.i], sien = (q) => q.sommet === (r ? r.meneur : choix.i), n = plan && plan.reperes.find(sien), rupture = plan && plan.noeuds.find(sien), bout = choix.i === 0 || choix.i === etat.sommets.length - 1;
     const poser = (c) => (v) => { if (v === undefined) delete s[c]; else s[c] = v; };
     $("#rg-titre").textContent = `Sommet ${choix.i + 1}`;
     if (!bout) corps.append(
       ligneNombre({ nom: "Rayon", unite: "m", valeur: s.r, auto: r ? r.r : null, decimales: 0, min: plan ? plan.r_min : 0, max: 10000, aide: plan ? `Au moins ${nb(plan.r_min)} m pour ce type de voie` : "", change: poser("r") }),
       ...(r && r.lacet ? [] : [ligneNombre({ nom: "Clothoïde", unite: "m", valeur: s.lc, auto: r ? r.lc : null, decimales: 0, min: 0, max: 1000, change: poser("lc") })]),
       ligneNombre({ nom: "Surlargeur", unite: "m", valeur: s.sl, auto: r ? r.sl : null, min: 0, max: 10, aide: "Ajoutée à la chaussée, côté intérieur du virage", change: poser("sl") }));
-    corps.append(ligneNombre({ nom: "Altitude", unite: "m", valeur: s.z, auto: n ? n.z : null, min: -10, max: 5000, change: poser("z") }), ...ligneRayonLong(n, s), creer("div", { className: "actions" }, bouton("Supprimer le sommet", () => supprimerSommet(choix.i))));
+    corps.append(ligneNombre({ nom: "Altitude", unite: "m", valeur: s.z, auto: n ? n.z : null, min: -10, max: 5000, change: poser("z") }), ...ligneRayonLong(rupture, s), creer("div", { className: "actions" }, bouton("Supprimer le sommet", () => supprimerSommet(choix.i))));
   } else if (choix && !complet()) { choix = null; majReglages();
   } else if (choix && choix.type === "passage") {
-    const p = etat.passages[choix.i], s = plan.passages[choix.i], q = plan.tabulation.find((t) => t.passage === choix.i), n = plan.noeuds.find((t) => t.passage === choix.i);
+    const p = etat.passages[choix.i], s = plan.passages[choix.i], q = plan.tabulation.find((t) => t.passage === choix.i), sien = (t) => t.passage === choix.i, n = plan.reperes.find(sien);
     $("#rg-titre").textContent = "Point de passage" + (q ? " " + nomProfil(q) : "");
     corps.append(
       ligneAbscisse("Abscisse", s, (v) => { [p.x, p.y] = enPlan(v); delete p.auto; }),
       ligneNombre({ nom: "Altitude", unite: "m", valeur: p.z, auto: n ? n.z : null, min: -10, max: 5000, change: (v) => { if (v === undefined) delete p.z; else p.z = v; } }),
-      ...ligneRayonLong(n, p),
+      ...ligneRayonLong(plan.noeuds.find(sien), p),
       creer("div", { className: "actions" }, bouton("Supprimer le point", () => supprimerPassage(choix.i))));
   } else if (choix && choix.type === "pente") {
+    // Les pentes voisines se fondent ou se séparent d'un calcul à l'autre : on suit celle qui passe au point touché.
+    if (!pentesDe(choix.s0, choix.s1).length) { const q = penteA(choix.s); [choix.s0, choix.s1] = [q.s0, q.s1]; }
     const { s0, s1, s } = choix, P = pentesDe(s0, s1), bloquee = P.length > 0 && P.every((q) => q.impose), moyenne = P.reduce((m, q) => m + q.p * (q.s1 - q.s0), 0) / P.reduce((m, q) => m + q.s1 - q.s0, 0);
-    if (!P.length) { choix = null; majReglages(); return; }
     $("#rg-titre").textContent = `Pente, ${reperer(P[0].s0)} à ${reperer(P.at(-1).s1)}`;
     corps.append(
       ligneNombre({ nom: "Pente", unite: "%", valeur: bloquee ? moyenne : null, auto: moyenne, facteur: 100, min: -30, max: 30, aide: "Positive si l'axe monte dans le sens du tracé. Une pente saisie est bloquée", change: (v) => { if (v === undefined) liberer(s0, s1); else imposer(s0, s1, v); } }),
