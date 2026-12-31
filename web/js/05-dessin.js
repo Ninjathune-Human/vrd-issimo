@@ -146,31 +146,39 @@ function bissectrice(i) {
 const poigneeVisible = (i) => i > 0 && i < etat.sommets.length - 1 && plan.raccords[i].r > 0 && plan.raccords[i].meneur === i && bissectrice(i).visible;
 function poigneeRayon(i) { const { s, m, d } = bissectrice(i); return [s[0] + m[0] * d, s[1] + m[1] * d]; }
 const placeRayon = (s, a) => { const l = dist(s, a) || 1; return [s[0] + (s[0] - a[0]) / l * 22, s[1] + (s[1] - a[1]) / l * 20]; };
-// Profils tabulés : un trait en travers, la cote de chaque bord de chaussée dans son prolongement, et leur numéro à gauche.
-// Une cote gênée glisse le long de son trait ; sans place libre, le profil attend que l'on zoome. Un losange aux points de passage.
+// Profils tabulés : un trait en travers, la cote de chaque bord de chaussée dans son prolongement, et leur numéro, à gauche de préférence.
+// Le trait est toujours là. Une cote gênée glisse dans son prolongement ; sans place libre, elle seule attend que l'on zoome. Un losange aux points de passage.
 const losange = (g, [x, y], r) => { g.beginPath(); g.moveTo(x, y - r); g.lineTo(x + r, y); g.lineTo(x, y + r); g.lineTo(x - r, y); g.closePath(); };
 const stationA = (s) => plan.stations.find((q) => q.s >= s - 1e-6) || plan.stations.at(-1);
 let occupes = []; // points de l'écran pris par les sommets, les poignées et les cotes
 function dessinerTabulation() {
   // Les points de passage prennent leur place d'abord, puis les points caractéristiques.
   const poses = [], pris = occupes = etat.sommets.flatMap((q, i) => { const s = versEcran([q.x, q.y]); if (trace || !poigneeVisible(i)) return [s]; const a = poigneeRayon(i), [x, y] = placeRayon(s, a); return [s, a, [x - 8, y], [x + 8, y]]; }).concat(plan.passages.map((s) => ecranLocal(surAxe(s).p))); ctx.lineCap = "butt"; ctx.font = police(11); const long = ctx.measureText("0000,00").width;
-  for (const t of [...plan.tabulation].sort((a, b) => rangTabule(a) - rangTabule(b))) {
-    const s = stationA(t.s), [a, b] = [s.q[1], s.q[5]].map(ecranLocal), l = dist(a, b) || 1, u = [(a[0] - b[0]) / l, (a[1] - b[1]) / l], passe = t.passage !== null, m = ecranLocal(s.q[3]);
-    if (m[0] < -50 || m[0] > W + 50 || m[1] < -50 || m[1] > H + 50) continue;
-    if (poses.some((q) => dist(m, q) < 30)) continue;
-    // Centre de la cote et points qu'elle occupe, numéro compris à gauche.
-    const libre = ([x, y], i) => {
-      const sens = i ? -1 : 1, en = (d) => [x + sens * u[0] * d, y + sens * u[1] * d];
-      for (const recul of [0, 14, 28, 42, 56]) { const c = 10 + recul + long / 2, L = [-15, 0, 15, ...(i ? [] : [long / 2 + 12])].map((d) => en(c + d)); if (L.every((q) => pris.every((o) => dist(o, q) > 13))) return { c: en(c), n: en(c + long / 2 + 12), L }; }
+  const peignes = [...plan.tabulation].sort((a, b) => rangTabule(a) - rangTabule(b)).flatMap((t) => {
+    const s = stationA(t.s), [a, b] = [s.q[1], s.q[5]].map(ecranLocal), l = dist(a, b) || 1, m = ecranLocal(s.q[3]);
+    return m[0] < -50 || m[0] > W + 50 || m[1] < -50 || m[1] > H + 50 ? [] : [{ t, s, a, b, m, u: [(a[0] - b[0]) / l, (a[1] - b[1]) / l] }];
+  });
+  const traits = [];
+  ctx.beginPath(); for (const { a, b, m, u } of peignes) if (traits.every((q) => dist(m, q) > 5)) { traits.push(m); ctx.moveTo(a[0] + u[0] * 6, a[1] + u[1] * 6); ctx.lineTo(b[0] - u[0] * 6, b[1] - u[1] * 6); }
+  ctx.strokeStyle = "rgba(255, 255, 255, .9)"; ctx.lineWidth = 3; ctx.stroke(); ctx.strokeStyle = "#171C1A"; ctx.lineWidth = 1.2; ctx.stroke();
+  for (const { t, s, a, b, m, u } of peignes) {
+    if (poses.some((q) => dist(m, q) < 22)) continue;
+    // Centre de la cote et points qu'elle occupe, avec ou sans le numéro.
+    const libre = (i, numero) => {
+      const [x, y] = i ? b : a, sens = i ? -1 : 1, en = (d) => [x + sens * u[0] * d, y + sens * u[1] * d];
+      for (const recul of [0, 14, 28, 42, 56, 70, 84]) { const c = 10 + recul + long / 2, L = [-15, 0, 15, ...(numero ? [long / 2 + 12] : [])].map((d) => en(c + d)); if (L.every((q) => pris.every((o) => dist(o, q) > 13))) return { c: en(c), n: numero && en(c + long / 2 + 12), L }; }
       return null;
     };
-    const place = [a, b].map(libre); if (!place[0] || !place[1]) continue;
-    poses.push(m); pris.push(...place[0].L, ...place[1].L); 
-    ctx.beginPath(); ctx.moveTo(a[0] + u[0] * 6, a[1] + u[1] * 6); ctx.lineTo(b[0] - u[0] * 6, b[1] - u[1] * 6); ctx.strokeStyle = "rgba(255, 255, 255, .9)"; ctx.lineWidth = 3; ctx.stroke(); ctx.strokeStyle = "#171C1A"; ctx.lineWidth = 1.2; ctx.stroke();
+    const gauche = libre(0, true), droite = (!gauche && libre(1, true)) || libre(1, false), place = [gauche || libre(0, false), droite];
+    if (!place[0] && !place[1]) continue;
+    poses.push(m);
     // Écrites le long du trait, jamais à l'envers.
     let angle = Math.atan2(u[1], u[0]); if (Math.cos(angle) < -1e-6) angle += Math.PI;
-    place.forEach((p, i) => { ctx.save(); ctx.translate(...p.c); ctx.rotate(angle); ecrire(nb(s.q[i ? 4 : 2][2], 2), [0, 0], "#171C1A", 11); ctx.restore(); });
-    ecrire(nomProfil(t), place[0].n, passe ? TEINTES.accent : "#171C1A", 11);
+    place.forEach((p, i) => {
+      if (!p) return;
+      pris.push(...p.L); ctx.save(); ctx.translate(...p.c); ctx.rotate(angle); ecrire(nb(s.q[i ? 4 : 2][2], 2), [0, 0], "#171C1A", 11); ctx.restore();
+      if (p.n) ecrire(nomProfil(t), p.n, t.passage !== null ? TEINTES.accent : "#171C1A", 11);
+    });
   }
   etat.passages.forEach((p, i) => {
     const m = ecranLocal(surAxe(plan.passages[i]).p), pris = choix && choix.type === "passage" && choix.i === i;
