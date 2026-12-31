@@ -1,5 +1,5 @@
 // Dessin de la carte : fond, courbes de niveau, terrassements, chaussée, axe et poignées.
-const TEINTES = { deblai: "#E08A2E", remblai: "#2E9C7B", projet: "#D3372C", courbe: "#7A4313", droite: "#22C55E", arc: "#06C4F0", accent: "#0A6FE8", alerte: "#B45309" };
+const TEINTES = { deblai: "#E08A2E", remblai: "#2E9C7B", projet: "#D3372C", courbe: "#7A4313", courbePhoto: "#E0A872", droite: "#22C55E", arc: "#06C4F0", accent: "#0A6FE8", alerte: "#B45309" };
 const police = (t, g = 600) => `${g} ${t}px ${getComputedStyle(document.body).fontFamily}`;
 let etiquettes = []; // pentes affichées, pour les toucher
 const ecranLocal = ([x, y]) => { const { o, l, m } = repere, u = x - l[0], v = y - l[1]; return versEcran([o[0] + m[0] * u + m[2] * v, o[1] + m[1] * u + m[3] * v]); };
@@ -37,14 +37,14 @@ function dessinerCourbes() {
   if (complet()) { ctx.beginPath(); ctx.rect(-1e5, -1e5, 2e5, 2e5); chemin(emprise(), true); ctx.clip("evenodd"); }
   const ecart = courbes.espacement * e; ctx.lineJoin = "round";
   for (const [i, visible, l] of [[0, ecart > 6, 0.8], [1, ecart * courbes.maitresse / courbes.equidistance > 5, 1.5]]) if (visible) {
-    ctx.strokeStyle = "rgba(255, 255, 255, .55)"; ctx.lineWidth = (l + 1.6) / e; ctx.stroke(tracesCourbes[i]);
-    ctx.strokeStyle = TEINTES.courbe; ctx.lineWidth = l / e; ctx.stroke(tracesCourbes[i]);
+    ctx.strokeStyle = calques.fond === "photo" ? TEINTES.courbePhoto : TEINTES.courbe; ctx.lineWidth = l / e; ctx.stroke(tracesCourbes[i]);
   }
   ctx.restore();
   if (ecart * courbes.maitresse / courbes.equidistance > 18) altitudes();
 }
 // Altitude des courbes maîtresses, couchée sur la courbe.
 function altitudes() {
+  const photo = calques.fond === "photo";
   const posees = []; ctx.font = police(10); ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.lineJoin = "round";
   for (const c of courbes.courbes) {
     if (!c.m) continue;
@@ -54,7 +54,7 @@ function altitudes() {
       const x = (a[0] + b[0]) / 2, y = (a[1] + b[1]) / 2;
       if (x < 0 || x > W || y < 0 || y > H || posees.some((p) => Math.hypot(p[0] - x, p[1] - y) < 60)) continue;
       posees.push([x, y]); let g = Math.atan2(b[1] - a[1], b[0] - a[0]); if (Math.abs(g) > Math.PI / 2) g += Math.PI;
-      ctx.save(); ctx.translate(x, y); ctx.rotate(g); ctx.lineWidth = 2; ctx.strokeStyle = "rgba(255, 255, 255, .85)"; ctx.strokeText(nb(c.z), 0, 0); ctx.fillStyle = TEINTES.courbe; ctx.fillText(nb(c.z), 0, 0); ctx.restore();
+      ctx.save(); ctx.translate(x, y); ctx.rotate(g); ctx.lineWidth = 2; ctx.strokeStyle = photo ? "rgba(20, 24, 22, .75)" : "rgba(255, 255, 255, .85)"; ctx.strokeText(nb(c.z), 0, 0); ctx.fillStyle = photo ? TEINTES.courbePhoto : TEINTES.courbe; ctx.fillText(nb(c.z), 0, 0); ctx.restore();
     }
   }
 }
@@ -130,7 +130,7 @@ function dessinerAxe() {
   });
 }
 function ecrire(t, [x, y], couleur, taille = 12) {
-  ctx.font = police(taille); ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.lineJoin = "round"; ctx.lineWidth = 2.8; ctx.strokeStyle = "#FFF"; ctx.strokeText(t, x, y); ctx.fillStyle = couleur; ctx.fillText(t, x, y);
+  ctx.font = police(taille); ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.lineJoin = "round"; ctx.lineWidth = 1.8; ctx.strokeStyle = "#FFF"; ctx.strokeText(t, x, y); ctx.fillStyle = couleur; ctx.fillText(t, x, y);
 }
 // Poignée du rayon : au centre d'un lacet, au milieu d'un arc, ou un peu plus loin sur la bissectrice quand l'arc touche presque le sommet.
 function bissectrice(i) {
