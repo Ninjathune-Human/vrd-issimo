@@ -8,11 +8,15 @@ const VOIES = {
 };
 // Relief difficile, routes neuves : chaussée et bande dérasée selon les fonctions (ARP 2022, tableau 14).
 const FONCTIONS = [["elevees", "Élevées", 6.5, 1.75], ["moyennes", "Intermédiaires", 6, 1.5], ["moderees", "Modérées", 5.5, 1.5], ["faibles", "Faible trafic", 5.5, 1]];
-const REGLAGES = { voie: "montagne", chaussee: 5.5, accotement: 1, vitesse: 40, neige: false, lacets: "partage", devers: 0.025, talus_deblai: 1, talus_remblai: 2 / 3, structure: 0.4, decapage: 0.2, reemploi: 1, extremites: true };
+const REGLAGES = { voie: "montagne", chaussee: 5.5, accotement: 1, vitesse: 40, neige: false, lacets: "partage", devers: 0.025, talus_deblai: 1, talus_remblai: 2 / 3, couches: [{ nom: "BBSG 0/10", e: 0.06, large: false }, { nom: "GNT 0/31,5", e: 0.34, large: true }], decapage: 0.2, reemploi: 1, extremites: true };
+const MATERIAUX = ["BBSG 0/10", "BBSG 0/14", "BBME 0/10", "BBM 0/10", "BBTM 0/6", "GB3 0/14", "GB4 0/14", "EME2 0/14", "GNT 0/20", "GNT 0/31,5", "GC3 0/20", "Béton"];
+const epaisseur = () => etat.reglages.couches.reduce((e, c) => e + c.e, 0);
+// Teinte d'une couche selon sa famille : enrobé, base bitumineuse, béton, ou grave.
+const teinteCouche = (nom) => (/^(BB|EB)/i.test(nom) ? "#3A4140" : /^(GB|EME)/i.test(nom) ? "#6C7371" : /^B[ée]ton/i.test(nom) ? "#A9B0AE" : nom === "Accotements" ? "#CDB98F" : "#A98F63");
 const TABULATION = { plan: true, milieux: false, long: true, extremes: true, pas: 20, mini: 5, premier: 1 };
 // Points de passage et bouts des sections de talus sont des points du plan : ils restent en place quand l'axe bouge.
 const etat = { sommets: [], passages: [], sections: [], tabulation: { ...TABULATION }, reglages: { ...REGLAGES } };
-let plan = null, survol = null, trace = false, choix = null, curseur = null; // choix : { type: "sommet" | "passage" | "section", i } ou { type: "pente", s0, s1, s }
+let plan = null, survol = null, trace = false, choix = null, curseur = null; // choix : { type: "sommet" | "passage" | "section" | "couche", i }, { type: "peignes" | "couches" } ou { type: "pente", s0, s1, s }
 let EN3D = false, vue3 = null;
 const calques = { fond: "photo", cadastre: true, courbes: true, profils: true };
 
@@ -44,7 +48,7 @@ function reprendre(s) { Object.assign(etat, JSON.parse(s)); choix = null; calcul
 function annuler() { if (histoire.avant.length > 1) { histoire.apres.push(histoire.avant.pop()); reprendre(histoire.avant.at(-1)); } }
 function retablir() { const s = histoire.apres.pop(); if (s) { histoire.avant.push(s); reprendre(s); } }
 
-function choisir(c) { choix = c; if (c) ouvrirReglages(true); majReglages(); redessiner(); }
+function choisir(c) { choix = c; if (c) ouvrirReglages(true); majReglages(); redessiner(); if (vueProfil !== "tableau") dessinerTravers(); }
 function tracer(oui) { trace = oui; survol = null; if (oui) choix = null; calculer(); majOutils(); majReglages(); inviter(); }
 function supprimerSommet(i) {
   etat.sommets.splice(i, 1);

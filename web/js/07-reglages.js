@@ -22,6 +22,15 @@ function ligneListe({ nom, options, valeur, aide, change }) {
   s.addEventListener("change", () => { change(s.value); calculer(); valider(); });
   return creer("div", { className: "ligne", title: aide || "" }, creer("span", { textContent: nom }), creer("span", { className: "liste" }, s, chevron()));
 }
+// Texte libre, avec des propositions.
+function ligneTexte({ nom, valeur, propositions, aide, change }) {
+  const i = creer("input", { type: "text", autocomplete: "off", value: valeur }), l = creer("datalist", { id: "propositions" }, ...propositions.map((value) => creer("option", { value })));
+  i.setAttribute("aria-label", nom); i.setAttribute("list", l.id); i.addEventListener("keydown", (e) => { if (e.key === "Enter") i.blur(); });
+  // Le champ se vide le temps de choisir, sinon la liste ne montre que ce qui ressemble au nom en place.
+  i.addEventListener("focus", () => { i.placeholder = i.value; i.value = ""; }); i.addEventListener("blur", () => { if (!i.value.trim()) i.value = i.placeholder; });
+  i.addEventListener("change", () => { const v = i.value.trim(); if (v) { change(v); calculer(); valider(); } });
+  return creer("div", { className: "ligne", title: aide || "" }, creer("span", { textContent: nom }), creer("label", { className: "champ texte" }, i, l, chevron()));
+}
 const bouton = (t, f) => creer("button", { className: "petit", type: "button", textContent: t, onclick: f });
 function ligneBascule({ nom, valeur, aide, change }) {
   const i = creer("input", { type: "checkbox", className: "bascule", checked: valeur });
@@ -94,6 +103,21 @@ function majReglages() {
       ...(r && r.lacet ? [] : [ligneNombre({ nom: "Clothoïde", unite: "m", valeur: s.lc, auto: r ? r.lc : null, decimales: 0, min: 0, max: 1000, change: poser("lc") })]),
       ligneNombre({ nom: "Surlargeur", unite: "m", valeur: s.sl, auto: r ? r.sl : null, min: 0, max: 10, aide: "Ajoutée à la chaussée, côté intérieur du virage", change: poser("sl") }));
     corps.append(ligneNombre({ nom: "Altitude", unite: "m", valeur: s.z, auto: n ? n.z : null, min: -10, max: 5000, change: poser("z") }), ...ligneRayonLong(rupture, s), creer("div", { className: "actions" }, bouton("Supprimer le sommet", () => supprimerSommet(choix.i))));
+  } else if (choix && choix.type === "couches") {
+    const metre = (i) => complet() && plan.couches.find((m) => m.rang === i), quantite = (i) => { const m = metre(i); return m ? `, ${nb(m.volume)} m³` : ""; }, reste = metre(null);
+    $("#rg-titre").textContent = `Couches, ${ecrireNombre(epaisseur() * 100, 1)} cm`;
+    corps.append(titre("De la surface au fond de forme"), ...R.couches.map((c, i) => creer("button", { type: "button", className: "rang couche", title: c.large ? "Chaussée et accotements" : "Chaussée", onclick: () => choisir({ type: "couche", i }) },
+      creer("i", { style: `background:${teinteCouche(c.nom)}` }), creer("span", { textContent: c.nom }), creer("small", { textContent: `${ecrireNombre(c.e * 100, 1)} cm${quantite(i)}` }), chevron())));
+    if (reste) corps.append(creer("div", { className: "ligne", title: "Remplissage à côté des couches limitées à la chaussée" }, creer("span", { textContent: "Accotements" }), creer("small", { textContent: `${nb(reste.volume)} m³` })));
+    corps.append(creer("div", { className: "actions" }, bouton("Ajouter une couche", () => { R.couches.push({ nom: "GNT 0/31,5", e: 0.2, large: true }); choix = { type: "couche", i: R.couches.length - 1 }; calculer(); valider(); })));
+  } else if (choix && choix.type === "couche") {
+    const i = choix.i, c = R.couches[i], agir = (f) => () => { f(); calculer(); valider(); };
+    $("#rg-titre").textContent = `Couche ${i + 1}`;
+    corps.append(
+      ligneTexte({ nom: "Matériau", valeur: c.nom, propositions: MATERIAUX, aide: "Choisir dans la liste, ou écrire un autre nom", change: (v) => { c.nom = v; } }),
+      ligneNombre({ nom: "Épaisseur", unite: "cm", valeur: c.e, facteur: 100, decimales: 1, min: 0.5, max: 200, change: (v) => { c.e = v; } }),
+      ligneListe({ nom: "Largeur", options: [["non", "Chaussée"], ["oui", "Avec accotements"]], valeur: c.large ? "oui" : "non", aide: "Surlargeurs des virages comprises", change: (v) => { c.large = v === "oui"; } }),
+      creer("div", { className: "actions" }, ...(i ? [bouton("Monter la couche", agir(() => { R.couches.splice(i - 1, 0, ...R.couches.splice(i, 1)); choix.i = i - 1; }))] : []), bouton("Supprimer la couche", agir(() => { R.couches.splice(i, 1); choix = { type: "couches" }; }))));
   } else if (choix && !complet()) { choix = null; majReglages();
   } else if (choix && choix.type === "passage") {
     const p = etat.passages[choix.i], s = plan.passages[choix.i], q = plan.tabulation.find((t) => t.passage === choix.i), sien = (t) => t.passage === choix.i, n = plan.reperes.find(sien);
@@ -151,7 +175,8 @@ function majReglages() {
       ligneListe({ nom: "Extrémités", options: [["oui", "Au terrain"], ["non", "Libres"]], valeur: R.extremites ? "oui" : "non", aide: "Au terrain : l'axe part et arrive au niveau du sol", change: (v) => { R.extremites = v === "oui"; } }),
       titre("Profil en travers"),
       simple("chaussee", { nom: "Chaussée", unite: "m", min: 2, max: 30 }), simple("accotement", { nom: "Accotement", unite: "m", min: 0, max: 10 }),
-      simple("devers", { nom: "Pente transversale", unite: "%", facteur: 100, min: 0, max: 7 }), simple("structure", { nom: "Structure", unite: "m", min: 0, max: 2, aide: "Épaisseur terrassée sous la chaussée et les accotements" }),
+      simple("devers", { nom: "Pente transversale", unite: "%", facteur: 100, min: 0, max: 7 }),
+      creer("button", { type: "button", className: "rang", title: "Matériaux et épaisseurs, terrassés sous la chaussée et les accotements", onclick: () => choisir({ type: "couches" }) }, `Couches, ${ecrireNombre(epaisseur() * 100, 1)} cm`, chevron()),
       titre("Terrassements"),
       ligneTalus("Talus de déblai", DEBLAIS, { p: R.talus_deblai, nom: R.nom_deblai }, (v) => { R.talus_deblai = v.p; R.nom_deblai = v.nom; }), ligneTalus("Talus de remblai", REMBLAIS, { p: R.talus_remblai, nom: R.nom_remblai }, (v) => { R.talus_remblai = v.p; R.nom_remblai = v.nom; }),
       ...(complet() ? etat.sections.map((s, i) => creer("button", { type: "button", className: "rang", title: `Déblai ${nomTalus(DEBLAIS, s.deblai)}, remblai ${nomTalus(REMBLAIS, s.remblai)}`, onclick: () => choisir({ type: "section", i }) }, resumerSection(s, i), chevron())) : []),
@@ -164,7 +189,7 @@ function majReglages() {
   }
 }
 function ouvrirReglages(oui) { $("#rg-tete").setAttribute("aria-expanded", String(oui)); $("#rg-corps").hidden = !oui; $("#reglages").classList.toggle("ouvert", oui); }
-$("#rg-tete").addEventListener("click", () => { if (choix) choisir(null); else ouvrirReglages($("#rg-corps").hidden); });
+$("#rg-tete").addEventListener("click", () => { if (choix) choisir(choix.type === "couche" ? { type: "couches" } : null); else ouvrirReglages($("#rg-corps").hidden); });
 
 function majOutils() {
   $("#b-axe").lastElementChild.textContent = trace ? "Terminer" : etat.sommets.length ? "Prolonger" : "Tracer l'axe";

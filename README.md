@@ -19,6 +19,7 @@
 - La vitesse de circulation donne la distance d'arrêt, donc les rayons des cercles qui raccordent les pentes : saillant pour voir un obstacle de 0,50 m, rentrant pour le confort. Les pentes se choisissent pour leur laisser la place.
 - Une pente bloquée ne bouge plus quand le reste se rééquilibre.
 - Talus réglés par section et par côté. Terre armée, berlinoise, paroi clouée et murs ont un fruit de 1/1000, car Covadis ne lit pas les faces verticales.
+- Couches de chaussée : matériau, épaisseur et largeur de chacune, dessinées en coupe, avec leurs volumes ; accotements métrés à part.
 - Profils en long et en travers, volumes, surfaces de murs, points à revoir (rayons, pentes, talus sans entrée en terre).
 - Vue 3D : terrain relevé, déblais, remblais et chaussée, bâtiments de la BD TOPO, en rouge ceux que le projet touche.
 - Relief difficile (ARP 2022, chapitre 6) : largeurs selon les fonctions, 10 % ou 8 % de pente, lacets à 6,50 m de rayon intérieur sur 8 m de chaussée, clothoïdes facultatives. Pente et rayon limites se modifient.
@@ -46,6 +47,7 @@ Outil d'esquisse : les volumes dépendent du relief de l'IGN et ne remplacent ni
 - The design speed sets the stopping distance, hence the radii of the circles joining the gradients: crests for sight of a 0.50 m obstacle, sags for comfort. Gradients are chosen so the circles fit.
 - A locked gradient stays put while the rest rebalances.
 - Side slopes set by section and by side. Reinforced earth, soldier pile, soil-nailed and plain walls use a 1/1000 batter, since Covadis cannot read vertical faces.
+- Pavement layers: material, thickness and width of each, drawn in cross-section, with volumes; shoulders measured separately.
 - Long and cross sections, volumes, wall areas, points to review (radii, gradients, slopes that never meet the ground).
 - 3D view: surveyed terrain, cut, fill and roadway, BD TOPO buildings, in red those the project hits.
 - Difficult terrain (ARP 2022, chapter 6): widths by road function, 10% or 8% gradient, hairpins with a 6.5 m inner radius on an 8 m roadway, optional clothoids. Gradient and radius limits can be changed.

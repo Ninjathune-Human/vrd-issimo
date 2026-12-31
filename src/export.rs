@@ -314,8 +314,8 @@ fn plateforme_type(e: &Etude) -> ([[f64; 2]; 3], [[f64; 2]; 4]) {
     let (c, d) = (g.chaussee / 2.0, g.devers);
     let rive = [c, -c * d];
     let bord = [c + g.accotement, rive[1] - g.accotement * d.max(0.04)];
-    let recul = g.structure / 1000.0;
-    ([[0.0, 0.0], rive, bord], [[0.0, -g.structure], [c - recul, rive[1] - g.structure], [bord[0] - recul, bord[1] - g.structure], bord])
+    let recul = g.epaisseur() / 1000.0;
+    ([[0.0, 0.0], rive, bord], [[0.0, -g.epaisseur()], [c - recul, rive[1] - g.epaisseur()], [bord[0] - recul, bord[1] - g.epaisseur()], bord])
 }
 
 // ---------------------------------------------------------------- profil en long dessiné
@@ -389,13 +389,23 @@ fn profil_en_long(e: &Etude) -> String {
 // ---------------------------------------------------------------- demi-profils types, à l'échelle 1
 
 fn dessin_types(e: &Etude, types: &[ProfilType]) -> String {
-    let mut d = Dxf::nouveau([0.0; 2], &[("VRD_PT_PROJET", 1), ("VRD_PT_FOND_DE_FORME", 5), ("VRD_PT_TALUS_DEBLAI", 30), ("VRD_PT_TALUS_REMBLAI", 94), ("VRD_PT_TEXTES", 7)]);
+    let mut d = Dxf::nouveau([0.0; 2], &[("VRD_PT_PROJET", 1), ("VRD_PT_FOND_DE_FORME", 5), ("VRD_PT_COUCHES", 8), ("VRD_PT_TALUS_DEBLAI", 30), ("VRD_PT_TALUS_REMBLAI", 94), ("VRD_PT_TEXTES", 7)]);
     let (projet, fond) = plateforme_type(e);
     for (i, t) in types.iter().enumerate() {
         let x = i as f64 * 20.0;
         let place = |l: &[[f64; 2]]| l.iter().map(|p| [p[0] + x, p[1]]).collect::<Vec<_>>();
         d.plane("VRD_PT_PROJET", &place(&projet));
         d.plane("VRD_PT_FOND_DE_FORME", &place(&fond));
+        // Contour fermé de chaque couche, avec son nom à gauche de l'axe.
+        let mut haut = 0.0;
+        for q in &e.reglages.couches {
+            let l = if q.large { &projet[..] } else { &projet[..2] };
+            let mut c: Vec<_> = l.iter().map(|p| [p[0], p[1] - haut]).chain(l.iter().rev().map(|p| [p[0], p[1] - haut - q.e])).collect();
+            c.push(c[0]);
+            d.plane("VRD_PT_COUCHES", &place(&c));
+            d.texte("VRD_PT_TEXTES", [x - 1.5, -haut - q.e / 2.0], (0.6 * q.e).min(0.12), false, &format!("{}, {} m", q.nom, nb(q.e, 3)));
+            haut += q.e;
+        }
         // Amorces de deux mètres de haut : la vraie longueur vient du terrain.
         let b = projet[2];
         for (calque, sens, q) in [("VRD_PT_TALUS_DEBLAI", 2.0, &t.talus[0]), ("VRD_PT_TALUS_REMBLAI", -2.0, &t.talus[1])] {
@@ -426,6 +436,8 @@ fn fiche(x: &Export, e: &Etude, types: &[ProfilType]) -> String {
         "   Choisir du côté de l'axe la polyligne Projet, puis Fond de forme ; répondre Entrée pour Talus.\n",
         "   Créer les talus avec l'assistant de création d'un talus, au bord de la plate-forme, avec les pentes du tableau : il pose\n",
         "   aussi le point de test et les entrées en terre.\n",
+        "   Couches : menu Couches, Définir par épaisseur (dZ) ou par contour, d'après le calque VRD_PT_COUCHES et\n",
+        "   le tableau « Couches de chaussée ».\n",
         "5. Typer les deux points CHAUSSÉE et ACCOTEMENT, et construire le fond de forme par rapport à la chaussée.\n",
         "6. Affecter les demi-profils aux tabulations, à gauche et à droite, avec le décapage.\n",
         "7. Associer aux points typés leur trajectoire 3D de 2-plan-3d.dxf, qui porte dévers et surlargeurs :\n",
@@ -457,9 +469,18 @@ fn fiche(x: &Export, e: &Etude, types: &[ProfilType]) -> String {
     let _ = writeln!(o, "\nDEMI-PROFILS TYPES\nUn demi-profil sert à gauche comme à droite. Points depuis l'axe : distance et dénivelée en mètres.");
     let ligne = |l: &[[f64; 2]]| l.iter().map(|p| format!("({} ; {})", nb(p[0], 4), nb(p[1], 4))).collect::<Vec<_>>().join("  ");
     let _ = writeln!(o, "Projet : {}\nFond de forme : {}", ligne(&projet), ligne(&fond));
-    let _ = writeln!(o, "Demi-chaussée {} m à {} %, accotement {} m à {} %, structure {} m.", nb(g.chaussee / 2.0, 3), nb(-100.0 * g.devers, 2), nb(g.accotement, 3), nb(-100.0 * g.devers.max(0.04), 2), nb(g.structure, 3));
+    let _ = writeln!(o, "Demi-chaussée {} m à {} %, accotement {} m à {} %, structure {} m.", nb(g.chaussee / 2.0, 3), nb(-100.0 * g.devers, 2), nb(g.accotement, 3), nb(-100.0 * g.devers.max(0.04), 2), nb(g.epaisseur(), 3));
     let _ = writeln!(o, "L'accotement prend la pente de la chaussée quand elle descend plus fort que lui.");
     for t in types { let _ = writeln!(o, "{:<16}déblai {}, remblai -{}", t.nom, pente_talus(&t.talus[0]), pente_talus(&t.talus[1])); }
+
+    if !g.couches.is_empty() {
+        let _ = writeln!(o, "\nCOUCHES DE CHAUSSÉE\nDe la surface au fond de forme. Surlargeur : au-delà du bord de chaussée. Fermetures verticales.\n{:<28}{:>14}{:>16}{:>14}{:>14}", "Matériau", "Épaisseur (m)", "Surlargeur (m)", "Surface (m²)", "Volume (m³)");
+        for m in &e.couches {
+            let (ep, sl) = m.rang.map_or((String::new(), String::new()), |i| (nb(g.couches[i].e, 3), nb(if g.couches[i].large { g.accotement } else { 0.0 }, 3)));
+            let _ = writeln!(o, "{:<28}{:>14}{:>16}{:>14}{:>14}", m.nom, ep, sl, nb(m.surface, 0), nb(m.volume, 1));
+        }
+        if e.couches.iter().any(|m| m.rang.is_none()) { let _ = writeln!(o, "Accotements : remplissage à côté des couches limitées à la chaussée."); }
+    }
 
     let _ = writeln!(o, "\nAFFECTATION ET VARIATIONS\nDécapage : {} m. Dévers négatif : la chaussée descend depuis l'axe. Largeur : de l'axe au bord de chaussée.", nb(g.decapage, 2));
     let _ = writeln!(o, "{:<8}{:>12}  {:<16}{:<16}{:>12}{:>12}{:>12}{:>12}  {}", "Profil", "Abscisse", "Type gauche", "Type droit", "Dévers G %", "Dévers D %", "Largeur G", "Largeur D", "Nature");

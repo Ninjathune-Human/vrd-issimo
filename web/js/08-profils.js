@@ -89,15 +89,20 @@ $("#tableau").addEventListener("click", ligneTouchee); $("#tableau").addEventLis
 function dessinerTravers() {
   const f = preparer(cTravers); if (!f || !complet()) return;
   const t = Moteur.appeler("travers_json", { s: profilMontre() }); if (!t) return;
-  const { g, w, h } = f, g0 = 44, d0 = w - 14, haut = 26, bas = h - 8, D = [...t.tn, ...t.projet].map((p) => p[0]), Zs = [...t.tn, ...t.projet, ...t.arase].map((p) => p[1]);
+  // Pendant le réglage des couches, la coupe se resserre sur la chaussée et étire les hauteurs.
+  const pres = !!choix && (choix.type === "couches" || choix.type === "couche") && t.couches.length > 0, contours = t.couches.flatMap((c) => c.contour);
+  const { g, w, h } = f, g0 = 44, d0 = w - 14, haut = 26, bas = h - 8, D = (pres ? contours : [...t.tn, ...t.projet]).map((p) => p[0]), Zs = (pres ? contours : [...t.tn, ...t.projet, ...t.arase]).map((p) => p[1]);
   const x0 = Math.min(...D), x1 = Math.max(...D), z0 = Math.min(...Zs), z1 = Math.max(...Zs), e = Math.min((d0 - g0) / (x1 - x0), (bas - haut) / Math.max(1, z1 - z0)); // même échelle dans les deux sens
-  const mx = (x0 + x1) / 2, mz = (z0 + z1) / 2, X = (d) => (g0 + d0) / 2 + (d - mx) * e, Y = (z) => (haut + bas) / 2 - (z - mz) * e, demi = (bas - haut) / 2 / e;
+  const etire = pres ? Math.max(1, Math.min(5, Math.floor(0.8 * (bas - haut) / (z1 - z0) / e))) : 1;
+  const mx = (x0 + x1) / 2, mz = (z0 + z1) / 2, X = (d) => (g0 + d0) / 2 + (d - mx) * e, Y = (z) => (haut + bas) / 2 - (z - mz) * e * etire, demi = (bas - haut) / 2 / e / etire;
   graduer(g, d0, h, mz - demi, mz + demi, Y, g0);
+  g.save(); if (pres) { g.beginPath(); g.rect(g0, haut, w - g0, bas - haut); g.clip(); }
   const P = (L) => L.map((p) => [X(p[0]), Y(p[1])]), dans = t.tn.filter((p) => p[0] > t.projet[0][0] && p[0] < t.projet[6][0]);
   entre(g, P([t.projet[0], ...dans, t.projet[6]]), P(t.arase), h);
-  ligneDe(g, P(t.tn)); g.strokeStyle = couleur("terrain"); g.lineWidth = 1.5; g.stroke(); ligneDe(g, P(t.projet)); g.strokeStyle = couleur("projet"); g.lineWidth = 2; g.stroke();
+  for (const c of t.couches) { ligneDe(g, P(c.contour)); g.closePath(); g.fillStyle = teinteCouche(c.nom); g.fill(); }
+  ligneDe(g, P(t.tn)); g.strokeStyle = couleur("terrain"); g.lineWidth = 1.5; g.stroke(); ligneDe(g, P(t.projet)); g.strokeStyle = couleur("projet"); g.lineWidth = 2; g.stroke(); g.restore();
   g.beginPath(); g.setLineDash([10, 4, 2, 4]); g.moveTo(X(0), haut); g.lineTo(X(0), bas); g.strokeStyle = couleur("texte-2"); g.lineWidth = 1; g.stroke(); g.setLineDash([]);
-  g.fillStyle = couleur("texte"); g.font = police(12); g.textAlign = "center"; const q = tabuleA(t.s, 0.05); g.fillText(q ? `${nomProfil(q)} à ${nb(t.s, Math.abs(t.s - Math.round(t.s)) > 0.05 ? 1 : 0)} m` : `Profil à ${nb(t.s)} m`, (g0 + d0) / 2, 17);
+  g.fillStyle = couleur("texte"); g.font = police(12); g.textAlign = "center"; const q = tabuleA(t.s, 0.05); g.fillText((q ? `${nomProfil(q)} à ${nb(t.s, Math.abs(t.s - Math.round(t.s)) > 0.05 ? 1 : 0)} m` : `Profil à ${nb(t.s)} m`) + (etire > 1 ? `, hauteurs × ${etire}` : ""), (g0 + d0) / 2, 17);
 }
 function majProfil() {
   const b = $("#profil"), vu = !!complet(); if (b.hidden === vu) { b.hidden = !vu; placer(); } majVues(); if (!vu) { quitter3D(); return; }

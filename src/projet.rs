@@ -50,8 +50,10 @@ pub struct Reglages {
     pub nom_deblai: Option<String>,
     #[serde(default)]
     pub nom_remblai: Option<String>,
-    /// Épaisseurs de la structure de chaussée et de la terre végétale décapée (m).
-    pub structure: f64,
+    /// Couches de chaussée, de la surface au fond de forme.
+    #[serde(default)]
+    pub couches: Vec<Couche>,
+    /// Épaisseur de terre végétale décapée (m).
     pub decapage: f64,
     /// Part des déblais réutilisable en remblai.
     pub reemploi: f64,
@@ -81,6 +83,13 @@ pub struct Reglages {
 }
 
 fn vitesse_usuelle() -> f64 { 40.0 }
+
+/// Couche de chaussée : matériau, épaisseur (m), et `large` si elle passe aussi sous les accotements.
+#[derive(Deserialize, Clone, Debug, Default)]
+pub struct Couche { pub nom: String, pub e: f64, #[serde(default)] pub large: bool }
+
+/// Ce qui remplit l'accotement à côté des couches limitées à la chaussée.
+pub const ACCOTEMENTS: &str = "Accotements";
 
 /// Façon dont un poids lourd passe un lacet, et rayon de la rive intérieure qui en découle (ARP 2022, p. 91).
 #[derive(Deserialize, Clone, Copy, Debug, Default, PartialEq)]
@@ -167,6 +176,9 @@ pub struct Norme {
 }
 
 impl Reglages {
+    /// Épaisseur de toute la structure (m).
+    pub fn epaisseur(&self) -> f64 { self.couches.iter().map(|q| q.e).sum() }
+
     /// R1, R2 : ARP 2022, tableaux 10 à 12. Montagne (relief difficile) : ARP 2022, chapitre 6. Desserte : valeurs usuelles ; 11 m à l'intérieur, comme une voie engins
     /// (arrêté du 25 juin 1980). Les rayons intérieurs s'entendent surlargeur comprise.
     pub fn norme(&self) -> Norme {
@@ -317,6 +329,10 @@ pub struct Alerte { pub s: f64, pub texte: String }
 pub struct Volumes { pub deblai: f64, pub remblai: f64, pub decapage: f64, /// Déblais réutilisables moins remblais.
     pub solde: f64 }
 
+/// Quantité d'une couche : volume (m³) et surface vue de dessus (m²). `rang` : sa place dans les réglages, absente pour les accotements.
+#[derive(Serialize, Clone, Debug, PartialEq)]
+pub struct Metre { pub nom: String, pub rang: Option<usize>, pub volume: f64, pub surface: f64 }
+
 #[derive(Serialize, Clone, Debug)]
 pub struct Station {
     pub s: f64,
@@ -362,6 +378,7 @@ pub struct Plan {
     pub reperes: Vec<Repere>,
     pub pentes: Vec<Pente>,
     pub volumes: Volumes,
+    pub couches: Vec<Metre>,
     /// Courbes de niveau du projet, en segments x1, y1, x2, y2.
     pub fines: Vec<f64>,
     pub maitresses: Vec<f64>,
@@ -383,11 +400,15 @@ struct Profil { s: f64, x: f64, y: f64, a: f64, /// Courbure, et pentes transver
     talus: [[f64; 2]; 2], section: [Option<usize>; 2], tn: Vec<P>, decape: Vec<P>, z_tn: f64 }
 
 /// Dernier projet calculé, pour lire ses profils en travers.
-pub struct Etude { profils: Vec<Profil>, z: Vec<(f64, f64)>, pub reglages: Reglages, pub sections: Vec<SectionTalus>, pub volumes: Volumes, /// Axe en plan et ligne rouge exacts, droites et courbes alternées.
+pub struct Etude { profils: Vec<Profil>, z: Vec<(f64, f64)>, pub reglages: Reglages, pub sections: Vec<SectionTalus>, pub volumes: Volumes, pub couches: Vec<Metre>, /// Axe en plan et ligne rouge exacts, droites et courbes alternées.
     pub axe: Axe, pub long: Vec<SommetLong>, pub stations: Vec<Station>, pub tabulation: Vec<Tabule> }
 
 #[derive(Serialize)]
-pub struct Travers { pub s: f64, pub z: f64, pub tn: Vec<P2>, pub projet: Vec<P2>, pub arase: Vec<P2>, pub deblai: f64, pub remblai: f64 }
+pub struct Travers { pub s: f64, pub z: f64, pub tn: Vec<P2>, pub projet: Vec<P2>, pub arase: Vec<P2>, pub couches: Vec<Nappe>, pub deblai: f64, pub remblai: f64 }
+
+/// Une couche en coupe : contour fermé, déport et altitude.
+#[derive(Serialize)]
+pub struct Nappe { pub nom: String, pub rang: Option<usize>, pub contour: Vec<P2> }
 
 // ---------------------------------------------------------------- axe
 
@@ -1011,13 +1032,39 @@ fn arase(c: &Coupe, structure: f64) -> [P; 9] {
     [pg, bg, fond(bg, 1e-4), fond(rg, 1e-4), fond(a, 0.0), fond(rd, -1e-4), fond(bd, -1e-4), bd, pd]
 }
 
+/// Contours des couches en coupe : dessus de gauche à droite, puis dessous. Les accotements se ferment à côté des couches de la chaussée.
+fn nappes(c: &Coupe, g: &Reglages) -> Vec<Nappe> {
+    let [_, bg, rg, a, rd, bd, _] = c.projet;
+    let mut out = Vec::new();
+    let mut haut = 0.0;
+    for (i, q) in g.couches.iter().enumerate() {
+        let bande = |l: &[P]| l.iter().map(|p| [p.d, p.z - haut]).chain(l.iter().rev().map(|p| [p.d, p.z - haut - q.e])).map(|p| p.map(au_mm)).collect::<Vec<P2>>();
+        if q.large { out.push(Nappe { nom: q.nom.clone(), rang: Some(i), contour: bande(&[bg, rg, a, rd, bd]) }); } else {
+            out.push(Nappe { nom: q.nom.clone(), rang: Some(i), contour: bande(&[rg, a, rd]) });
+            if g.accotement > 0.0 { for l in [[bg, rg], [rd, bd]] { out.push(Nappe { nom: ACCOTEMENTS.into(), rang: None, contour: bande(&l) }); } }
+        }
+        haut += q.e;
+    }
+    out
+}
+
+/// Quantités des couches, par la moyenne des largeurs de deux profils successifs.
+fn metrer(profils: &[Profil], z: &[(f64, f64)], g: &Reglages) -> Vec<Metre> {
+    let largeurs: Vec<_> = profils.iter().zip(z).map(|(q, z)| { let c = coupe(q, *z, g).projet; (q.s, c[4].d - c[2].d, c[5].d - c[1].d) }).collect();
+    let (chaussee, tout) = largeurs.windows(2).fold((0.0, 0.0), |t, w| { let d = (w[1].0 - w[0].0) / 2.0; (t.0 + (w[0].1 + w[1].1) * d, t.1 + (w[0].2 + w[1].2) * d) });
+    let mut out: Vec<_> = g.couches.iter().enumerate().map(|(i, q)| { let surface = if q.large { tout } else { chaussee }; Metre { nom: q.nom.clone(), rang: Some(i), volume: surface * q.e, surface } }).collect();
+    let e: f64 = g.couches.iter().filter(|q| !q.large).map(|q| q.e).sum();
+    if e > 0.0 && tout - chaussee > 0.01 { out.push(Metre { nom: ACCOTEMENTS.into(), rang: None, volume: (tout - chaussee) * e, surface: tout - chaussee }); }
+    out
+}
+
 /// Volumes par la moyenne des surfaces de deux profils successifs.
 fn volumes(profils: &[Profil], z: &[(f64, f64)], g: &Reglages) -> Volumes {
     let mut v = Volumes::default();
     let mut avant: Option<(f64, Surfaces, f64)> = None;
     for (q, z) in profils.iter().zip(z) {
         let c = coupe(q, *z, g);
-        let f = surfaces(&q.decape, &arase(&c, g.structure));
+        let f = surfaces(&q.decape, &arase(&c, g.epaisseur()));
         let large = c.projet[6].d - c.projet[0].d;
         if let Some((s, a, l)) = avant {
             let d = (q.s - s) / 2.0;
@@ -1035,6 +1082,8 @@ fn volumes(profils: &[Profil], z: &[(f64, f64)], g: &Reglages) -> Volumes {
 
 /// Au dixième de millimètre : le fruit d'un mur à 1/1000 doit rester lisible.
 fn au_dixieme(v: f64) -> f64 { (v * 1e4).round() / 1e4 }
+
+fn au_mm(v: f64) -> f64 { (v * 1e3).round() / 1e3 }
 
 fn au_cm(v: f64) -> f64 { (v * 100.0).round() / 100.0 }
 
@@ -1104,12 +1153,14 @@ pub fn etudier(d: &Demande, relief: &Relief) -> Option<(Plan, Option<Etude>)> {
     }
     alerter(&mut plan);
 
+    plan.couches = metrer(&profils, &cotes, g);
+    let plan_couches = plan.couches.clone();
     let mut cumul = (0.0, 0.0);
     let mut avant: Option<(f64, Surfaces)> = None;
     let mut suite = tabulation.iter().enumerate().peekable();
     for (q, z) in profils.iter().zip(&cotes) {
         let c = coupe(q, *z, g);
-        let f = surfaces(&q.decape, &arase(&c, g.structure));
+        let f = surfaces(&q.decape, &arase(&c, g.epaisseur()));
         if let Some((s, a)) = avant {
             cumul.0 += (a.deblai + f.deblai) * (q.s - s) / 2.0;
             cumul.1 += (a.remblai + f.remblai) * (q.s - s) / 2.0;
@@ -1139,7 +1190,7 @@ pub fn etudier(d: &Demande, relief: &Relief) -> Option<(Plan, Option<Etude>)> {
     plan.alertes.sort_by(|a, b| a.s.total_cmp(&b.s));
     courbes_projet(&mut plan, d.equidistance, d.maitresse);
     let (stations, tabulation, volumes) = (plan.stations.clone(), plan.tabulation.clone(), plan.volumes);
-    Some((plan, Some(Etude { profils, z: cotes, reglages: g.clone(), sections: d.sections.clone(), volumes, long: sommets_utiles(pl), axe, stations, tabulation })))
+    Some((plan, Some(Etude { profils, z: cotes, reglages: g.clone(), sections: d.sections.clone(), volumes, couches: plan_couches, long: sommets_utiles(pl), axe, stations, tabulation })))
 }
 
 /// Ligne rouge sans les sommets où la pente ne change pas.
@@ -1248,12 +1299,12 @@ impl Etude {
         let i = (0..self.profils.len()).min_by(|a, b| (self.profils[*a].s - s).abs().total_cmp(&(self.profils[*b].s - s).abs())).unwrap_or(0);
         let q = &self.profils[i];
         let c = coupe(q, self.z[i], &self.reglages);
-        let a = arase(&c, self.reglages.structure);
+        let a = arase(&c, self.reglages.epaisseur());
         let f = surfaces(&q.decape, &a);
         let paires = |l: &[P]| l.iter().map(|p| [au_cm(p.d), au_cm(p.z)]).collect::<Vec<P2>>();
         let (d0, d1) = (c.projet[0].d - 5.0, c.projet[6].d + 5.0);
         let tn: Vec<P> = q.tn.iter().copied().filter(|p| p.d >= d0 && p.d <= d1).collect();
-        Travers { s: q.s, z: self.z[i].0, tn: paires(&tn), projet: paires(&c.projet), arase: paires(&a), deblai: f.deblai, remblai: f.remblai }
+        Travers { s: q.s, z: self.z[i].0, tn: paires(&tn), projet: paires(&c.projet), arase: paires(&a), couches: nappes(&c, &self.reglages), deblai: f.deblai, remblai: f.remblai }
     }
 
     /// Courbure et abscisse des profils, pour les essais.

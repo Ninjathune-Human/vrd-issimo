@@ -142,6 +142,13 @@ i.deblai { background: var(--deblai); } i.remblai { background: var(--remblai); 
 #tableau .pris td { background: color-mix(in srgb, var(--accent) 14%, var(--plein)); }
 @media (hover: hover) { #tableau tbody tr:hover td { background: color-mix(in srgb, var(--texte) 6%, var(--plein)); } }
 .rang { display: flex; align-items: center; justify-content: space-between; width: 100%; height: var(--h); padding: 0 6px 0 10px; border: 0; border-radius: 10px; background: var(--creux); margin-bottom: 4px; text-align: left; cursor: pointer; }
+.couche i { flex: none; width: 12px; height: 12px; margin-right: 8px; border-radius: 50%; }
+.couche span { flex: 1; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.couche small { color: var(--texte-2); font-size: 13px; font-variant-numeric: tabular-nums; }
+.ligne > small { padding-right: 32px; color: var(--texte-2); font-size: 13px; font-variant-numeric: tabular-nums; text-align: right; }
+.champ.texte svg { position: absolute; right: 6px; width: 20px; height: 20px; pointer-events: none; }
+.champ.texte input { padding-right: 28px; }
+.champ.texte input::-webkit-calendar-picker-indicator { opacity: 0; cursor: pointer; }
 .rang svg { width: 20px; height: 20px; rotate: -90deg; }
 .tel { display: none; }
 #invite { position: fixed; z-index: 2; left: 50%; bottom: calc(var(--bas, 0px) + 24px + env(safe-area-inset-bottom, 0px)); transform: translateX(-50%); max-width: calc(100% - 24px); padding: 10px 16px; font-weight: 600; text-align: center; }

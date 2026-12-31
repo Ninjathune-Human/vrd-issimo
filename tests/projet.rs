@@ -1,5 +1,5 @@
 use vrd_issimo::long::cercle;
-use vrd_issimo::projet::{etudier, Demande, Lacets, Passage, Plan, Reglages, SectionTalus, SommetProjet, Tabulation, Talus, TypeVoie};
+use vrd_issimo::projet::{etudier, Couche, Demande, Lacets, Passage, Plan, Reglages, SectionTalus, SommetProjet, Tabulation, Talus, TypeVoie};
 use vrd_issimo::relief::{courbes, Relief};
 
 fn relief(f: impl Fn(f64, f64) -> f64) -> Relief {
@@ -7,8 +7,9 @@ fn relief(f: impl Fn(f64, f64) -> f64) -> Relief {
     let z = (0..nx * ny).map(|k| f((k % nx) as f64 - 100.0, (k / nx) as f64 - 200.0) as f32).collect();
     Relief { o: [-100.0, -200.0], pas: [1.0, 1.0], nx, z }
 }
+fn couche(nom: &str, e: f64, large: bool) -> Couche { Couche { nom: nom.into(), e, large } }
 fn reglages() -> Reglages {
-    Reglages { voie: TypeVoie::Desserte, chaussee: 6.0, accotement: 1.0, devers: 0.025, talus_deblai: 1.0, talus_remblai: 2.0 / 3.0, structure: 0.4, decapage: 0.2, reemploi: 1.0, extremites: true, nom_deblai: None, nom_remblai: None, r_min: None, pente_max: None, pente_lacet: None, neige: false, vitesse: 40.0, lacets: Lacets::Partage, ..Default::default() }
+    Reglages { voie: TypeVoie::Desserte, chaussee: 6.0, accotement: 1.0, devers: 0.025, talus_deblai: 1.0, talus_remblai: 2.0 / 3.0, couches: vec![couche("BBSG", 0.06, false), couche("GNT", 0.34, true)], decapage: 0.2, reemploi: 1.0, extremites: true, nom_deblai: None, nom_remblai: None, r_min: None, pente_max: None, pente_lacet: None, neige: false, vitesse: 40.0, lacets: Lacets::Partage, ..Default::default() }
 }
 fn sommet(x: f64, y: f64) -> SommetProjet { SommetProjet { x, y, ..Default::default() } }
 fn demande(sommets: Vec<SommetProjet>) -> Demande { Demande { sommets, reglages: reglages(), equidistance: 1.0, maitresse: 5.0, ..Default::default() } }
@@ -68,7 +69,7 @@ fn volume_sur_terrain_plat() {
     s[1].z = Some(101.0);
     s[0].p = Some(0.0);
     let mut d = demande(s);
-    (d.reglages.structure, d.reglages.decapage) = (0.0, 0.0);
+    (d.reglages.couches, d.reglages.decapage) = (vec![], 0.0);
     let p = plan(&d, &relief(|_, _| 100.0));
     let (rive, bord) = (1.0 - 0.075, 1.0 - 0.075 - 0.04);
     let surface = 2.0 * ((1.0 + rive) / 2.0 * 3.0 + (rive + bord) / 2.0 + bord * bord * 1.5 / 2.0);
@@ -449,7 +450,7 @@ fn export_pour_covadis() {
         assert_eq!(t.matches("0\nPOLYLINE\n").count(), t.matches("0\nSEQEND\n").count());
     }
     // Deux demi-profils : le courant, et les murs de la section, à gauche seulement.
-    assert_eq!(f[3].1.matches("0\nPOLYLINE\n").count(), 8);
+    assert_eq!(f[3].1.matches("0\nPOLYLINE\n").count(), 12);
     let fiche = &f[4].1;
     assert!(fiche.contains("déblai 100000,00 % (Berlinoise, fruit 1/1000)"), "{fiche}");
     let lignes: Vec<_> = fiche.lines().filter(|l| l.starts_with('P') && l.contains("VRD_COURANT")).collect();
@@ -507,4 +508,19 @@ fn deux_sommets_un_seul_arc() {
     let p = plan(&d, &relief(|x, y| 100.0 + 0.02 * x + 0.05 * y));
     assert_eq!(p.troncons.iter().map(|t| t.courbe).collect::<Vec<_>>(), [false, true, false]);
     assert!(p.raccords[1].r > 8.0 && (p.raccords[1].r - p.raccords[2].r).abs() < 1e-9, "{:?}", p.raccords);
+}
+
+/// Couches superposées : volumes d'une ligne droite calculables à la main, et couches et accotements remplissent toute la structure.
+#[test]
+fn couches_de_chaussee() {
+    let mut d = demande(vec![sommet(0.0, 0.0), sommet(200.0, 0.0)]);
+    d.reglages.couches = vec![couche("BBSG", 0.06, false), couche("GB3", 0.10, false), couche("GNT", 0.30, true)];
+    let (p, e) = etudier(&d, &relief(|x, _| 100.0 + 0.02 * x)).unwrap();
+    let v: Vec<_> = p.couches.iter().map(|m| (m.nom.as_str(), m.volume)).collect();
+    // Chaussée de 6 m, accotements de 1 m, sur 200 m.
+    for (q, (nom, juste)) in v.iter().zip([("BBSG", 72.0), ("GB3", 120.0), ("GNT", 480.0), ("Accotements", 64.0)]) { assert!(q.0 == nom && (q.1 - juste).abs() < 0.01, "{v:?}"); }
+    assert_eq!(v.len(), 4);
+    let t = e.unwrap().travers(100.0);
+    let aire = |c: &[[f64; 2]]| (0..c.len()).map(|i| { let (a, b) = (c[i], c[(i + 1) % c.len()]); a[0] * b[1] - b[0] * a[1] }).sum::<f64>().abs() / 2.0;
+    assert!((t.couches.iter().map(|c| aire(&c.contour)).sum::<f64>() - 8.0 * 0.46).abs() < 0.01);
 }

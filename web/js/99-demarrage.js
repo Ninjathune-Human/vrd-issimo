@@ -6,7 +6,9 @@ function redimensionner() {
 (async function () {
   try {
     const s = JSON.parse(localStorage.getItem("vrd-issimo"));
-    if (s) { Object.assign(vue, s.vue); Object.assign(calques, s.calques); for (const k of ["sommets", "passages", "sections"]) etat[k] = s.etat[k] || []; Object.assign(etat.tabulation, s.etat.tabulation); Object.assign(etat.reglages, s.etat.reglages); }
+    if (s) { Object.assign(vue, s.vue); Object.assign(calques, s.calques); for (const k of ["sommets", "passages", "sections"]) etat[k] = s.etat[k] || []; Object.assign(etat.tabulation, s.etat.tabulation); Object.assign(etat.reglages, s.etat.reglages);
+      // Projets d'avant les couches : une seule épaisseur.
+      const e = etat.reglages.structure; if (e !== undefined) { if (!s.etat.reglages.couches) etat.reglages.couches = [{ nom: "GNT 0/31,5", e, large: true }]; delete etat.reglages.structure; } }
     const v = VOIES[etat.reglages.voie]; if (!v.vitesses.includes(etat.reglages.vitesse)) etat.reglages.vitesse = v.vitesse;
   } catch (e) { /* première visite ou stockage indisponible */ }
   ouvrirReglages(innerWidth > 1100); montrerProfil("long"); majCalques(); majReglages();
