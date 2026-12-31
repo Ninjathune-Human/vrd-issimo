@@ -23,6 +23,13 @@ function viser(p, large) {
 const coteA = (s) => Math.min(etat.sommets.length - 2, Math.max(0, plan.raccords.findLastIndex((r) => r.s <= s)));
 const deLocal2 = (p) => versLocal(deEcran(p));
 const dansQuad = (p, Q) => { let d = false; for (let i = 0, j = 3; i < 4; j = i++) if ((Q[i][1] > p[1]) !== (Q[j][1] > p[1]) && p[0] < (Q[j][0] - Q[i][0]) * (p[1] - Q[i][1]) / (Q[j][1] - Q[i][1]) + Q[i][0]) d = !d; return d; };
+// Un point de passage glisse le long de l'axe. Écarté de l'axe, il devient un sommet avec son arc, et garde pente et altitude imposées.
+function detacher(c, p, ecart) {
+  const A = plan.stations.map((s) => ecranLocal(s.q[3])), n = A.reduce((m, a, i) => (dist(a, p) < dist(A[m], p) ? i : m), 0);
+  if (n === 0 || n === A.length - 1 || A.some((a, i) => i > 0 && surSegment(p, A[i - 1], a) < ecart)) return;
+  const [{ x, y, ...impose }] = etat.passages.splice(c.i, 1); c.type = "sommet"; c.i = coteA(plan.stations[n].s) + 1;
+  etat.sommets.splice(c.i, 0, impose); if (choix) choix = { type: "sommet", i: c.i };
+}
 const point = (e) => [e.clientX, e.clientY];
 toile.addEventListener("pointerdown", (e) => {
   if (e.button > 0 && e.button !== 1) return;
@@ -47,9 +54,11 @@ toile.addEventListener("pointermove", (e) => {
   const c = geste.cible;
   if (!geste.bouge) {
     geste.bouge = true;
-    // Tirer l'axe entre deux sommets en ajoute un.
+    // Tirer l'axe entre deux sommets, ou la pente écrite dessus, ajoute un sommet et son arc.
+    if (c && c.type === "etiquette") Object.assign(c, { type: "cote", i: coteA(c.s) });
     if (c && c.type === "cote") { etat.sommets.splice(c.i + 1, 0, {}); if (etat.sommets[c.i].p !== undefined) delete etat.sommets[c.i].p; c.type = "sommet"; c.i++; choix = null; }
   }
+  if (c && c.type === "passage" && complet()) detacher(c, p, e.pointerType === "touch" ? 40 : 24);
   if (c && c.type === "sommet") { const [x, y] = deEcran(p); Object.assign(etat.sommets[c.i], { x, y }); recalculer(); }
   else if (c && c.type === "passage") { const [x, y] = deEcran(p); Object.assign(etat.passages[c.i], { x, y }); recalculer(); }
   else if (c && c.type === "rayon") {

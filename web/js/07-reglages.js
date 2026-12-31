@@ -111,10 +111,7 @@ function majReglages() {
     corps.append(
       ligneNombre({ nom: "Pente", unite: "%", valeur: bloquee ? moyenne : null, auto: moyenne, facteur: 100, min: -30, max: 30, aide: "Positive si l'axe monte dans le sens du tracé. Une pente saisie est bloquée", change: (v) => { if (v === undefined) liberer(s0, s1); else imposer(s0, s1, v); } }),
       ligneBascule({ nom: "Bloquée", valeur: bloquee, aide: "Une pente bloquée ne change plus quand le reste se rééquilibre", change: (oui) => (oui ? bloquer(s0, s1) : liberer(s0, s1)) }),
-      creer("div", { className: "actions" }, bouton("Point de passage", () => ajouterPassage(s)), bouton("Talus", () => proposerSection(P[0].s0, P.at(-1).s1, true, true)), bouton("Sommet", () => {
-        const i = coteA(s), [x, y] = enPlan(s), a = etat.sommets[i]; etat.sommets.splice(i + 1, 0, { x, y, ...(a.p === undefined ? {} : { p: a.p }) });
-        choix = { type: "sommet", i: i + 1 }; calculer(); valider();
-      })));
+      creer("div", { className: "actions" }, bouton("Point de passage", () => ajouterPassage(s)), bouton("Talus", () => proposerSection(P[0].s0, P.at(-1).s1, true, true)), bouton("Sommet", () => ajouterSommet(s))));
   } else if (choix && choix.type === "peignes") {
     const T = etat.tabulation, bascule = (nom, cle, aide) => ligneBascule({ nom, valeur: T[cle], aide, change: (v) => { T[cle] = v; } });
     $("#rg-titre").textContent = `Peignes, ${plan.tabulation.length} profils`;

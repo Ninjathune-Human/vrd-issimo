@@ -50,6 +50,18 @@ function supprimerSommet(i) {
   if (etat.sommets.length < 2) viderAxe();
   choix = null; calculer(); valider();
 }
+// Nouveau sommet sur l'axe. Deux droites ne se suivent jamais : posé sur une droite, il s'en écarte assez pour porter un arc,
+// et tourne dans le sens du virage voisin pour ne pas créer de contre-courbe.
+function ajouterSommet(s) {
+  const S = etat.sommets, i = coteA(s) + 1, [x, y] = enPlan(s), { p } = S[i - 1];
+  S.splice(i, 0, { x, y, ...(p === undefined ? {} : { p }) }); calculerPlan();
+  if (!plan.raccords[i].r) {
+    const a = S[i - 1], b = S[i + 1], l = Math.hypot(b.x - a.x, b.y - a.y), la = Math.hypot(x - a.x, y - a.y), ecart = 0.08 * la * (l - la) / l;
+    const virage = (u, v, w) => (u && v && w ? (v.x - u.x) * (w.y - v.y) - (v.y - u.y) * (w.x - v.x) : 0), sens = (virage(S[i - 2], a, b) || virage(a, b, S[i + 2])) < 0 ? -1 : 1;
+    Object.assign(S[i], { x: x + sens * ecart * (b.y - a.y) / l, y: y - sens * ecart * (b.x - a.x) / l });
+  }
+  choix = { type: "sommet", i }; calculer(); valider();
+}
 // Position sur l'axe à une abscisse, dans le repère local, avec la direction.
 function surAxe(s) {
   const S = plan.stations; let a = 0, b = S.length - 1;
