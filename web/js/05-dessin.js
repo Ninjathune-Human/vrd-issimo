@@ -146,11 +146,12 @@ function bissectrice(i) {
 const poigneeVisible = (i) => i > 0 && i < etat.sommets.length - 1 && plan.raccords[i].r > 0 && plan.raccords[i].meneur === i && bissectrice(i).visible;
 function poigneeRayon(i) { const { s, m, d } = bissectrice(i); return [s[0] + m[0] * d, s[1] + m[1] * d]; }
 const placeRayon = (s, a) => { const l = dist(s, a) || 1; return [s[0] + (s[0] - a[0]) / l * 22, s[1] + (s[1] - a[1]) / l * 20]; };
-// Profils tabulés : un trait en travers, la cote de chaque bord de chaussée dans son prolongement, et leur numéro, à gauche de préférence.
+// Profils tabulés : un trait en travers, la cote de chaque bord de chaussée dans son prolongement, et leur numéro dans un cercle, à gauche de préférence.
 // Le trait est toujours là. Une cote gênée glisse dans son prolongement ; sans place libre, elle seule attend que l'on zoome. Un losange aux points de passage.
 const losange = (g, [x, y], r) => { g.beginPath(); g.moveTo(x, y - r); g.lineTo(x + r, y); g.lineTo(x, y + r); g.lineTo(x - r, y); g.closePath(); };
 const stationA = (s) => plan.stations.find((q) => q.s >= s - 1e-6) || plan.stations.at(-1);
-let occupes = []; // points de l'écran pris par les sommets, les poignées et les cotes
+const RAYON_N = 10; // cercle du numéro de profil
+let occupes = []; // points de l'écran pris par les sommets, les poignées et les cotes, avec une marge en troisième pour les numéros
 function dessinerTabulation() {
   // Les points de passage prennent leur place d'abord, puis les points caractéristiques.
   const poses = [], pris = occupes = etat.sommets.flatMap((q, i) => { const s = versEcran([q.x, q.y]); if (trace || !poigneeVisible(i)) return [s]; const a = poigneeRayon(i), [x, y] = placeRayon(s, a); return [s, a, [x - 8, y], [x + 8, y]]; }).concat(plan.passages.map((s) => ecranLocal(surAxe(s).p))); ctx.lineCap = "butt"; ctx.font = police(11); const long = ctx.measureText("0000,00").width;
@@ -166,7 +167,7 @@ function dessinerTabulation() {
     // Centre de la cote et points qu'elle occupe, avec ou sans le numéro.
     const libre = (i, numero) => {
       const [x, y] = i ? b : a, sens = i ? -1 : 1, en = (d) => [x + sens * u[0] * d, y + sens * u[1] * d];
-      for (const recul of [0, 14, 28, 42, 56, 70, 84]) { const c = 10 + recul + long / 2, L = [-15, 0, 15, ...(numero ? [long / 2 + 12] : [])].map((d) => en(c + d)); if (L.every((q) => pris.every((o) => dist(o, q) > 13))) return { c: en(c), n: numero && en(c + long / 2 + 12), L }; }
+      for (const recul of [0, 14, 28, 42, 56, 70, 84]) { const c = 10 + recul + long / 2, n = numero && [...en(c + long / 2 + 5 + RAYON_N), 5], L = [-15, 0, 15].map((d) => en(c + d)); if (n) L.push(n); if (L.every((q) => pris.every((o) => dist(o, q) > 13 + (o[2] || 0) + (q[2] || 0)))) return { c: en(c), n, L }; }
       return null;
     };
     const gauche = libre(0, true), droite = (!gauche && libre(1, true)) || libre(1, false), place = [gauche || libre(0, false), droite];
@@ -177,7 +178,9 @@ function dessinerTabulation() {
     place.forEach((p, i) => {
       if (!p) return;
       pris.push(...p.L); ctx.save(); ctx.translate(...p.c); ctx.rotate(angle); ecrire(nb(s.q[i ? 4 : 2][2], 2), [0, 0], "#171C1A", 11); ctx.restore();
-      if (p.n) ecrire(nomProfil(t), p.n, t.passage !== null ? TEINTES.accent : "#171C1A", 11);
+      if (!p.n) return;
+      const teinte = t.passage !== null ? TEINTES.accent : "#171C1A"; ctx.beginPath(); ctx.arc(p.n[0], p.n[1], RAYON_N, 0, 2 * Math.PI); ctx.fillStyle = "#FFF"; ctx.fill(); ctx.strokeStyle = teinte; ctx.lineWidth = 1.2; ctx.stroke();
+      ctx.font = police(t.n > 99 ? 9.5 : 11); ctx.fillStyle = teinte; ctx.fillText(t.n, p.n[0], p.n[1] + 0.5);
     });
   }
   etat.passages.forEach((p, i) => {
